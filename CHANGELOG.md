@@ -7,6 +7,25 @@
 [`docs/history/PLAN-v0.1.6.md`](docs/history/PLAN-v0.1.6.md) 与上游仓库；本文件从
 独立发行版 1.0.0 起算。
 
+## Unreleased
+
+### 发布准备（面向公开分发）
+
+- **打包体积 4.96 MB → 157 KB**（gzip 后 tarball），文件数 32 → 26。
+  6 张预览图（合计 4.95 MB）从 npm 包里移出，改放仓库 `assets/screenshots/` 供 GitHub 展示 ——
+  预览图对 `npx` 用户没有价值，却让每次安装多下 5 MB。
+- **删除 `screenshots.json`**：核实过它没有任何消费方（市场插件不读、本包代码不读、
+  其他已装插件也都没有这个文件），是从上游带过来的孤儿文件。清掉以免误导后来者。
+- 新增 `scripts/check-pack.mjs`：打包体检 24 项 —— 下载体积/解包体积上限、
+  12 个必备文件齐全、图片与测试不得进包、无安装期钩子脚本、license 与 keyword 到位。
+  把它接进 CI，防止有人再把图加回打包范围。
+- 新增 CI（`.github/workflows/ci.yml`）：Ubuntu + Windows 双平台跑 `npm run check`
+  + 四套断言（49 + 53 + 49 + 38 = 189 项）+ 打包体检。
+- 新增 `SECURITY.md`（数据流向表：唯二网络目标是本机 ComfyUI 与「点检查更新」时的
+  一次 npm 版本查询；无静默自动更新；无安装脚本；不读密钥）与 `CONTRIBUTING.md`。
+- 新增 issue 模板（bug / feature）与 PR 模板，把四条踩坑换来的硬规矩写进模板：
+  工具与技能必须同步改、改名后必须用快照保存、图片不进包、断言别写死易漂移的绝对值。
+
 ## [1.0.0] - 2026-12-05
 
 首个独立发行版。基于上游 `dsh-comfyui-canvas@0.1.14` 派生，重命名为

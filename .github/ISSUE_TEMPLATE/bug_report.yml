@@ -1,0 +1,64 @@
+name: Bug report
+description: 某个工具行为不对、画布没反应、或者装不上
+labels: [bug]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        提之前先跑一下 `npx dsh-comfyui-canvas-control doctor`（或插件设置页里的诊断），
+        它会告诉你 ComfyUI 在不在、桥接装没装、页面有没有前端连上来。很多「没反应」都是页面没开。
+  - type: input
+    id: version
+    attributes:
+      label: 插件版本
+      description: package.json 里的 version，或 `npm view dsh-comfyui-canvas-control version`
+      placeholder: 1.1.0
+    validations:
+      required: true
+  - type: dropdown
+    id: surface
+    attributes:
+      label: 你用的是哪种形态
+      options:
+        - DSH 插件（标签栏画布 / 侧边分屏）
+        - MCP server（Claude / ChatGPT / Kimi / Trae 等客户端）
+        - CLI
+        - 直接调 /dsh-bridge HTTP
+    validations:
+      required: true
+  - type: input
+    id: env
+    attributes:
+      label: 环境
+      description: 操作系统、Node 版本、ComfyUI 版本与地址
+      placeholder: Windows 11 / Node 22.19 / ComfyUI 0.45.4 @ 127.0.0.1:8188
+    validations:
+      required: true
+  - type: textarea
+    id: what
+    attributes:
+      label: 你做了什么，期望什么，实际发生什么
+      description: 尽量给出调用序列（哪个工具、什么参数）和返回的原文
+      placeholder: |
+        1. comfyui_open_workflow path=...
+        2. comfyui_rename_node nodeId=119 title=...
+        3. comfyui_save_workflow_snapshot
+        期望标题写进磁盘，实际重开还是旧标题
+    validations:
+      required: true
+  - type: textarea
+    id: diag
+    attributes:
+      label: 诊断输出
+      description: `doctor` 的输出，或 `comfyui_clients` 的返回
+      render: json
+    validations:
+      required: false
+  - type: checkboxes
+    id: checks
+    attributes:
+      label: 自查
+      options:
+        - label: 我确认 ComfyUI 页面是开着的（桥接跑在页面里，页面关了什么都不会发生）
+        - label: 我确认不是多开了几个 ComfyUI 页面导致命令投递到了另一页
+        - label: 我已经在仓库 issue 里搜过类似问题

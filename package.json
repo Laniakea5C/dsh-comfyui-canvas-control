@@ -28,6 +28,8 @@
     "lib",
     "comfyui-bridge",
     "skill",
+    "mcp",
+    "bin",
     "cordis.patch.yml",
     "icon.svg",
     "locale",

@@ -1,0 +1,46 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+    tags: ['v*']
+  pull_request:
+  workflow_dispatch:
+
+jobs:
+  verify:
+    name: verify (${{ matrix.os }} / node ${{ matrix.node }})
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest]
+        node: [22]
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: ${{ matrix.node }}
+
+      - name: Show runtime
+        run: node --version && npm --version
+
+      # 语法关：5 个 JS 入口逐个 node --check。先跑这个，
+      # 语法错了就不必浪费时间去跑四套断言。
+      - name: Syntax check
+        run: npm run check
+
+      # 四套断言合计 189 项：
+      #   verify-single-frame   49  单 iframe 机制（切入口不重建、交还语义、去抖不黑屏）
+      #   verify-module-dom     53  真实 client.js 装进假 DOM，断言 body 里 iframe 恒为 1
+      #   verify-skill-sync     49  随包技能同步六分支（安装/保持/更新/备份/缺件/无版本）
+      #   verify-skill-coverage 38  工具↔技能对账（41 工具全覆盖、无内部矛盾、安装位一致）
+      # 注：coverage 那套在没装到 ~/.dsh/skills 的环境里会跳过「安装位一致性」段，
+      #     CI 上本来就没装，所以那段自动 SKIP，其余仍全额跑。
+      - name: Unit suites
+        run: npm test
+
+      # 发布产物体检：确认 npm tarball 里该有的都在、体积没失控。
+      - name: Pack manifest
+        run: node scripts/check-pack.mjs

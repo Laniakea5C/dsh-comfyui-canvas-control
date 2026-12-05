@@ -118,7 +118,8 @@ skill/
     references/             tool-matrix, layout recipes, workflow-file quirks
     scripts/pick-node.mjs   node picker helper
 locale/                  en/zh strings for the plugin manager
-docs/                    architecture diagrams, screenshots, historical design notes
+docs/                    architecture diagrams, historical design notes
+assets/screenshots/      preview images (not shipped to npm)
 test/                    two runnable verification suites
 ```
 

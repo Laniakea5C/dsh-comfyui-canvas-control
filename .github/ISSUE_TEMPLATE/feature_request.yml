@@ -1,0 +1,43 @@
+name: Feature request
+description: 想要某个新工具、新客户端支持、或者某种更省事的用法
+labels: [enhancement]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        提之前先看一眼 [docs/client-matrix.md](../blob/main/docs/client-matrix.md)：
+        里面列了哪些客户端已经核实可用、哪些是未核实。有些「装不上」是客户端本身还不支持 MCP stdio。
+  - type: dropdown
+    id: kind
+    attributes:
+      label: 属于哪一类
+      options:
+        - 新增画布操控能力（工具）
+        - 支持新的 agent 客户端
+        - 安装 / 配置体验
+        - 技能文档（AI 用起来不够准）
+        - 其他
+    validations:
+      required: true
+  - type: textarea
+    id: story
+    attributes:
+      label: 你的实际场景
+      description: 描述你在做什么事、卡在哪一步。有具体的工作流或节点类型更好。
+      placeholder: 我要批量给 20 个工作流的采样器加 LoRA，现在只能一个个人工改……
+    validations:
+      required: true
+  - type: textarea
+    id: proposal
+    attributes:
+      label: 你希望它怎么表现
+      description: 如果有想法，描述一下调用方式与返回值
+    validations:
+      required: false
+  - type: checkboxes
+    id: scope
+    attributes:
+      label: 能力边界自查
+      options:
+        - label: 我知道这条通道依赖 ComfyUI 页面开着（桥接跑在页面里）
+        - label: 我知道标签栏入口、侧边分屏这类界面只在 DSH 插件形态下存在，MCP 形态只能做到画布操控 + 技能
