@@ -1,0 +1,12 @@
+# dsh-comfyui-canvas-control bundle layer.
+#
+# 装进 profile 时自动生效（package.json 的 dsh.bundle.patch 指向本文件），
+# 因此 `dsh plugin add <本包>` 之后不需要再手工编辑 cordis.patch.yml。
+#
+# 条目 id 是 `comfyui-canvas-control` —— 它同时是 **settings 命名空间**。
+# DSH 0.1.7+ 的 settings.update(ns, …) 按「profile 条目 id」查找可配置条目，
+# 用包名去写会抛 “No configurable plugin entry”。宿主端 lib/index.js 会优先读
+# ctx.fiber.entry 上报的真实 id，所以 profile 里给条目改名也不会失配。
+- insert:
+    - id: comfyui-canvas-control
+      name: dsh-comfyui-canvas-control

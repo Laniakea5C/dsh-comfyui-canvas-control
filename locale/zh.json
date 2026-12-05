@@ -1,0 +1,7 @@
+{
+  "plugin.name": "ComfyUI 画布控制",
+  "plugin.summary": "在对话里直接操控界面上正在运行的 ComfyUI 画布，并随包提供配套 agent 技能。",
+  "section.title": "ComfyUI 画布",
+  "field.baseUrl": "ComfyUI 地址",
+  "field.port": "端口（可选）"
+}

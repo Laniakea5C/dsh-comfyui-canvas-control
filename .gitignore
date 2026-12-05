@@ -1,0 +1,22 @@
+# 依赖与构建产物
+node_modules/
+pnpm-lock.yaml
+package-lock.json
+yarn.lock
+
+# 运行时产物
+projects/
+*.log
+data/
+.runs.json
+
+# 编辑器 / 系统
+.DS_Store
+Thumbs.db
+.idea/
+.vscode/
+*.swp
+
+# 本地备份（插件自己写出的 .bak-*，以及人工备份目录）
+*.bak-*
+BACKUP-*/

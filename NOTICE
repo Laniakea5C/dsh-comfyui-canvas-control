@@ -1,0 +1,45 @@
+NOTICE
+======
+
+dsh-comfyui-canvas-control
+--------------------------
+
+本包是 **dsh-comfyui-canvas** 的派生独立发行版。
+
+上游：
+  dsh-comfyui-canvas
+  作者：dsh-comfyui-canvas contributors
+  仓库：https://cnb.cool/Loxi009/dsh-comfyui-canvas
+  许可：MIT
+
+本包在同一 MIT 许可下分发，并保留上游版权声明（见 LICENSE 的第一行）。
+上游代码在 `lib/`（宿主工具与客户端画布）、`comfyui-bridge/`（ComfyUI 侧桥接节点）
+以及 `docs/history/` 中的历史设计文档里均有保留。
+
+本包相对上游的改动
+------------------
+
+行为与结构上的差异，逐条列在 CHANGELOG.md 的 1.0.0 条目里。概括：
+
+1. **画布 iframe 改为全插件单实例。** 上游有两个独立的画布入口（标签栏视图
+   `CanvasTab` 与侧边分屏 `buildCanvas`），各自 `createElement("iframe")`；同时
+   打开时会出现两个 ComfyUI 前端、两个 bridge client_id 互相抢命令目标。本包改为
+   全插件只持有一个 iframe（挂 body、fixed 定位），两个入口只把视口矩形交给它。
+2. **新增节点标题可持久化的保存通道。** 上游的 `save_workflow` 走前端
+   `changeTracker`，其序列化器对普通 `LGraphNode` 会短路，只写回 `pos`/`mode`，
+   节点自定义标题在保存时丢失。本包新增
+   `graph.serialize()` 完整快照 + 后端直写 `/dsh-bridge/save-workflow` 的通道
+   （`comfyui_save_workflow_snapshot`）。
+3. **随包技能 + 加载时同步。** 本包携带 `skill/comfyui-canvas-control/`
+   （SKILL.md + references + scripts），并在插件加载时同步到
+   `~/.dsh/skills/comfyui-canvas-control/`；上游只在运行时注册 4 份内联 SOP。
+4. **补全三处工具文档缺口。** 上游技能的工具矩阵漏了 `comfyui_create_workflow` /
+   `comfyui_rename_node` / `comfyui_save_workflow_as`，本包补齐到 41/41。
+5. **桥接节点取自实际可用版本。** 上游包内 `comfyui-bridge/` 的内嵌副本是 26 命令
+   的旧版；本包内置的是 39 命令的版本（含工作流增删改、布局整理、快照保存）。
+
+上游权益
+--------
+
+以上改动不改变上游的许可与署名要求。若要把本包改动回馈上游，直接对上游仓库提
+PR 即可，无需本包授权。

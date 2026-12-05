@@ -1,0 +1,7 @@
+{
+  "plugin.name": "ComfyUI Canvas Control",
+  "plugin.summary": "Operate the live ComfyUI canvas from the conversation, and ship the matching agent skill.",
+  "section.title": "ComfyUI Canvas Control",
+  "field.baseUrl": "ComfyUI URL",
+  "field.port": "Port (optional)"
+}

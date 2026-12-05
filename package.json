@@ -1,0 +1,69 @@
+{
+  "name": "dsh-comfyui-canvas-control",
+  "version": "1.0.0",
+  "description": "Operate the ComfyUI canvas the user is actually looking at: read/edit/run workflows, wire nodes, tidy the layout, open and close workflow tabs, name and file them properly, and pull finished images and videos out — plus the matching agent skill, synced automatically.",
+  "keywords": [
+    "dsh",
+    "dsh-plugin",
+    "comfyui",
+    "canvas",
+    "workflow",
+    "image-generation",
+    "video-generation",
+    "agent-skill"
+  ],
+  "license": "MIT",
+  "type": "module",
+  "main": "lib/index.js",
+  "exports": {
+    ".": "./lib/index.js",
+    "./client": "./lib/client.js",
+    "./package.json": "./package.json",
+    "./cordis.patch.yml": "./cordis.patch.yml",
+    "./icon": "./icon.svg",
+    "./skill": "./skill/comfyui-canvas-control/SKILL.md",
+    "./skill/*": "./skill/*"
+  },
+  "files": [
+    "lib",
+    "comfyui-bridge",
+    "skill",
+    "cordis.patch.yml",
+    "icon.svg",
+    "locale",
+    "docs",
+    "README.md",
+    "README.zh.md",
+    "CHANGELOG.md",
+    "LICENSE",
+    "NOTICE"
+  ],
+  "engines": {
+    "node": "^22.19.0 || >=24.0.0"
+  },
+  "peerDependencies": {
+    "@deepseek-ai/dsh-tools": ">=0.1.1-rc.2",
+    "@deepseek-ai/dsh-settings": ">=0.1.1-rc.2",
+    "@deepseek-ai/schemastery": ">=3.18.0"
+  },
+  "peerDependenciesMeta": {
+    "@deepseek-ai/dsh-settings": {
+      "optional": true
+    }
+  },
+  "scripts": {
+    "check": "node --check lib/index.js && node --check lib/client.js && node --check lib/utils.js && node --check lib/skill-sync.js && node --check comfyui-bridge/ComfyUI-DSH-Canvas/entry/bridge.js",
+    "test": "node test/verify-single-frame.mjs && node test/verify-module-dom.mjs && node test/verify-skill-sync.mjs"
+  },
+  "dsh": {
+    "client": {
+      "platform": "web",
+      "inject": [
+        "@deepseek-ai/dsh-client-ui-settings"
+      ]
+    },
+    "bundle": {
+      "patch": "./cordis.patch.yml"
+    }
+  }
+}

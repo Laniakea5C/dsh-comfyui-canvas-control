@@ -1,0 +1,97 @@
+# Changelog
+
+本包变更记录。版本号与 `package.json` / `comfyui-bridge/ComfyUI-DSH-Canvas/version.json` /
+桥接节点 `__version__` 三处保持一致。
+
+上游 `dsh-comfyui-canvas` 到 0.1.14 的历史见
+[`docs/history/PLAN-v0.1.6.md`](docs/history/PLAN-v0.1.6.md) 与上游仓库；本文件从
+独立发行版 1.0.0 起算。
+
+## [1.0.0] - 2026-12-05
+
+首个独立发行版。基于上游 `dsh-comfyui-canvas@0.1.14` 派生，重命名为
+`dsh-comfyui-canvas-control`，作为带配套技能的独立插件打包。
+
+### Added
+
+- **随包技能 `skill/comfyui-canvas-control/`**：SKILL.md（决策层，含 8 条铁律）+
+  `references/tool-matrix.md`（41 个工具的参数矩阵）+ `references/layout-recipes.md` +
+  `references/workflow-file-quirks.md` + `scripts/pick-node.mjs`。
+- **技能加载时自动同步**：插件启动时把随包技能写进 `~/.dsh/skills/comfyui-canvas-control/`，
+  装完插件无需手工复制。覆盖策略是「目标不存在 / 包内版本更高才写」，覆盖前备份旧
+  `SKILL.md` 为 `.bak-<时间戳>` —— 技能是用户资产，可能被手改过。附属
+  `references/`、`scripts/` 随 SKILL.md 一起同步，避免半新半旧。开关：
+  设置项 `syncSkillOnLoad`（默认 `true`）。
+- **`comfyui_save_workflow_snapshot`**：节点标题可持久化的保存通道。走
+  `graph.serialize()` 完整快照 + 后端 `/dsh-bridge/save-workflow` 直写磁盘，
+  绕开前端 `changeTracker` 的标题回退。真机判据：改名后保存，磁盘 JSON 的
+  `nodes[N].title` 是新值，返回 `titlesSaved >= 1`。
+- **`comfyui_create_workflow` / `comfyui_rename_node` / `comfyui_save_workflow_as`
+  三处工具文档**：上游技能矩阵漏列，本包补齐，矩阵覆盖 41/41。
+- **`lib/skill-sync.js` 独立模块**：技能同步逻辑从 `lib/index.js` 抽出。抽出的理由是它
+  直接往用户目录写文件，必须有可跑的单元断言 —— 留在 `index.js` 里会被宿主包依赖挡住，
+  测试根本 import 不进来。
+- `icon.svg`、`locale/en.json`、`locale/zh.json`、`NOTICE`（上游署名与派生说明）、
+  `.gitattributes`（统一 LF）、`test/` 三套可重跑的验证脚本。
+
+### Changed
+
+- **画布 iframe 改为全插件单实例。** 上游的两个画布入口
+  （`CanvasTab` 标签视图 / `buildCanvas` 侧边分屏）各自创建 iframe，同时打开会得到
+  两个 ComfyUI 前端、两套 WebSocket、两个 bridge `client_id` 互相抢
+  `/dsh-bridge/command` 的目标。现在全插件只有一个 iframe（挂 `body`、`fixed` 定位），
+  两个入口通过 `placeComfyFrame(owner, rect, barH)` 只交视口矩形，
+  `releaseComfyFrame(owner)` 交还；切换入口只改位置与显隐，**不重设 `src`**，
+  浏览上下文保活。
+- **可达性探测收敛为单一真源。** `publishComfyOnline` 统一广播，带「连续 3 次失败才
+  改判离线」的去抖与「同值不重复广播」的去重；`subscribeComfyOnline` 订阅时立即回放
+  当前结论，避免新挂载的状态层停在「检测中」。
+- **离线不导航 / 已装载不黑屏。** iframe 只在确认在线时才导航，所以永远不停在浏览器
+  连接失败页；装载过之后一次 `/system_stats` 超时只影响状态圆点颜色，不会把用户正在
+  看的画布黑掉再亮起来（生成期 GPU 满载时最容易发生）。
+- **桥接节点替换为实际可用版本。** 上游包内 `comfyui-bridge/` 是 26 命令的旧副本，
+  本包内置 39 命令版本（补上工作流增删改、布局整理、快照保存等 13 个命令），
+  桥接版本与插件版本一并对齐到 1.0.0。
+- 包名 / 命名空间 / 日志前缀 / 模块 id / profile 条目 id 全部改为
+  `dsh-comfyui-canvas-control`（条目 id 为 `comfyui-canvas-control`）。
+  **工具名保持 `comfyui_*` 不变** —— 改 41 个工具名会同时打断技能与用户的肌肉记忆。
+
+### Fixed
+
+- 从 ComfyUI 标签页切回「对话」时，已开启的侧边画布不显示、必须手动关开一次开关。
+  根因两条：看门狗 `enforceSplitMarker` 用组件发布的 `rt.chatTabActive` 判定，而该值
+  随标签挂载/卸载发布，切回瞬间读到的是过期值；且 `!shouldSplit` 分支只隐藏、没有
+  恢复分支，组件 effect 依赖不含标签状态时画布就停在 `display:none`。修法：标签判定
+  改用 DOM 实时选中项，并补 `shouldSplit` 的恢复分支（重打标记 + 按会话恢复
+  rail-closed + `positionSplit` 重新定位）。
+
+### Verification
+
+本版发布前在本机跑过的判据（可重跑）：
+
+- `npm run check` —— 5 个 JS 文件 `node --check` 全通过；桥接 `__init__.py` 过 `ast.parse`。
+- `npm test` —— `test/verify-single-frame.mjs` **49/49 PASS**（机制层：单实例、
+  切换不导航、交还语义、离线不导航、去抖不黑屏、地址变更才重导）。
+- `npm test` —— `test/verify-module-dom.mjs` **53/53 PASS**（把真实 `lib/client.js`
+  装进假 DOM 跑 `apply()` 并真实挂载三个入口组件，直接数 `document.body` 里 iframe
+  节点数恒为 1）。
+- `npm test` —— `test/verify-skill-sync.mjs` **49/49 PASS**（技能同步六种分支全部用真实
+  文件系统跑：安装 / 同版本保持 / 本地更新不回退 / 包内更新并备份 / 缺 SKILL.md 报错且
+  不落盘 / 目标无 version 视为更旧；外加真实包端到端同步与幂等复跑）。全部操作在系统
+  临时目录内，不碰真实的 `~/.dsh/skills`。
+- 静态不变量：源码中 `createElement("iframe")` 出现 **1 次**；`_dsh_reload` /
+  `TAB_FRAME_NAV` / `syncTabFrameOnline` / `markCanvasFrameStale` /
+  `querySelector("iframe")` 残留均为 **0**。
+
+### Known issues
+
+- **未在真机装进 profile 验证。** 本包是「打包 + 版本管理」产物，尚未接入 profile。
+  真实生效需要重启 DSH（`client.js` 属客户端层，刷新页面与插件热重载都不够）。
+- **更新检查指向 npm。** 设置页的「检查更新」查的是
+  `registry.npmjs.org/dsh-comfyui-canvas-control/latest`；本包未发布到 npm 之前，
+  该检查会返回错误而非「已是最新」。功能本身可用，只是尚无可比较的远端版本。
+- **与上游同名插件不能同时装。** 两者 `cordis.patch.yml` 的条目 id 不同
+  （`comfyui-canvas-control` vs `comfyui-canvas`），因此不会互相覆盖配置；但两个插件
+  会各自注册一套 `comfyui_*` 工具与画布入口，同时启用会重复。
+- **桥接节点目录名未改。** 仍为 `custom_nodes/ComfyUI-DSH-Canvas`，以便复用一个已装
+  的桥接同时服务两个插件。

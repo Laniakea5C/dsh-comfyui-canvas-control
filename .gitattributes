@@ -1,0 +1,15 @@
+# 统一入库为 LF：JS / Python / JSON / Markdown 对行尾不敏感，
+# 固定口径可以避免 Windows↔Linux 之间整文件伪差异。
+* text=auto eol=lf
+
+*.png binary
+*.jpg binary
+*.jpeg binary
+*.webp binary
+*.gif binary
+*.ico binary
+*.woff binary
+*.woff2 binary
+
+# 技能里的 SKILL.md 是给人读的文档，按 markdown 处理
+*.md text eol=lf
