@@ -125,8 +125,37 @@ const imgs = entries.filter((e) => /\.(png|jpe?g|webp|gif)$/i.test(e.path))
 ok('无图片文件（预览图留在仓库不进包）', imgs.length === 0, imgs.map((e) => e.path).join(', '))
 const shots = entries.filter((e) => /screenshots?\//i.test(e.path))
 ok('无 screenshots 目录', shots.length === 0, shots.map((e) => e.path).join(', '))
-const syc = entries.filter((e) => /screenshots?\.json$/i.test(e.path))
-ok('无孤儿 screenshots.json（无消费方，已删）', syc.length === 0, syc.map((e) => e.path).join(', '))
+// screenshots.json 曾经被我当孤儿删掉过 —— 判据是「在已装的市场插件代码里搜不到消费方」。
+// 那个判据是错的：消费方不在客户端插件里，在市场**服务端构建**时。awesome-dsh-plugin 的
+// contributing.md 明写「在 package.json 旁边放 screenshots.json，详情页会像 App Store 一样
+// 展示截图，路径相对该文件」。所以这里不再断言它「不该存在」，而是断言它**存在且有效**。
+const shotsPath = path.join(ROOT, 'screenshots.json')
+let shotsOk = false
+let shotsDetail = '缺失'
+if (fs.existsSync(shotsPath)) {
+  try {
+    const arr = JSON.parse(fs.readFileSync(shotsPath, 'utf8'))
+    const list = Array.isArray(arr) ? arr : arr.screenshots
+    if (!Array.isArray(list)) {
+      shotsDetail = '不是数组，也不是 {screenshots: []}'
+    } else if (list.length < 1 || list.length > 8) {
+      shotsDetail = `数量 ${list.length}，要求 1-8`
+    } else {
+      const bad = list.filter(
+        (rel) => typeof rel !== 'string' || rel.startsWith('/') || rel.includes('..') || !fs.existsSync(path.join(ROOT, rel)),
+      )
+      if (bad.length) {
+        shotsDetail = `路径无效或文件不存在: ${bad.join(', ')}`
+      } else {
+        shotsOk = true
+        shotsDetail = `${list.length} 张`
+      }
+    }
+  } catch (e) {
+    shotsDetail = `JSON 解析失败: ${e.message}`
+  }
+}
+ok('screenshots.json 存在且路径都指向真实文件', shotsOk, shotsDetail)
 const tests = entries.filter((e) => /^tests?\//.test(e.path) || /\/test\//.test(e.path))
 ok('测试不进包', tests.length === 0, tests.map((e) => e.path).join(', '))
 
