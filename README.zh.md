@@ -1,14 +1,18 @@
 # dsh-comfyui-canvas-control
 
+<img align="right" src="assets/icon-180.png" width="96" alt="">
+
 [![CI](https://github.com/Laniakea5C/dsh-comfyui-canvas-control/actions/workflows/ci.yml/badge.svg)](https://github.com/Laniakea5C/dsh-comfyui-canvas-control/actions/workflows/ci.yml)
 [![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
 [![DSH 工具](https://img.shields.io/badge/DSH_%E5%B7%A5%E5%85%B7-41-4f46e5)](#能力矩阵)
 [![MCP 工具](https://img.shields.io/badge/MCP_%E5%B7%A5%E5%85%B7-36-0891b2)](#能力矩阵)
 [![Node](https://img.shields.io/badge/node-%5E22.19%20%7C%7C%20%3E%3D24-339933)](package.json)
 
-**让 AI 直接操控你眼前那张 ComfyUI 画布** —— 不是后台 `/prompt` 接口，是你屏幕上这张图。
-读写工作流、增删连线接线、调参数、整理布局、开关工作流标签、规范命名归类、批量跑参、
-把成品图和视频取回来。
+**同一张画布，两双手。** 你和你开着的那张 ComfyUI 图，由人和 agent 一起动手 —— 真正的
+LiteGraph 编辑器、原来的面板、原来的快捷键，不换皮，也不在背后偷偷绕一圈 API JSON。
+你拖一个节点，它把后面十个接好；它给节点改名，标签栏的标题当场就变。手感还是你的，
+重复劳动归它，按机器的速度跑：读写活图、增删接线、调参、改标题、整理布局、开关工作流
+标签、批量跑参、把成品图和视频取回来。
 
 一份安装，三种用法：
 

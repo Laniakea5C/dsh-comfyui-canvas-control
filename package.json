@@ -1,7 +1,7 @@
 {
   "name": "dsh-comfyui-canvas-control",
   "version": "1.1.0",
-  "description": "Operate the ComfyUI canvas the user is actually looking at: read/edit/run workflows, wire nodes, tidy the layout, open and close workflow tabs, name and file them properly, and pull finished images and videos out — plus the matching agent skill, synced automatically.",
+  "description": "Drive the ComfyUI canvas the user actually has open — the real LiteGraph editor, not the /prompt API: read and edit the live graph, add and wire nodes, tune parameters, rename, tidy the layout, open and close workflow tabs, run batches, pull outputs back. 41 DSH tools, a 36-tool MCP server, a bundled agent skill.",
   "keywords": [
     "dsh",
     "dsh-plugin",
@@ -10,7 +10,10 @@
     "workflow",
     "image-generation",
     "video-generation",
-    "agent-skill"
+    "agent-skill",
+    "human-in-the-loop",
+    "live-canvas",
+    "litegraph"
   ],
   "license": "MIT",
   "type": "module",

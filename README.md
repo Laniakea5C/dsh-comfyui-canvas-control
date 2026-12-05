@@ -1,15 +1,20 @@
 # dsh-comfyui-canvas-control
 
+<img align="right" src="assets/icon-180.png" width="96" alt="">
+
 [![CI](https://github.com/Laniakea5C/dsh-comfyui-canvas-control/actions/workflows/ci.yml/badge.svg)](https://github.com/Laniakea5C/dsh-comfyui-canvas-control/actions/workflows/ci.yml)
 [![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
 [![DSH tools](https://img.shields.io/badge/DSH_tools-41-4f46e5)](#capability-matrix)
 [![MCP tools](https://img.shields.io/badge/MCP_tools-36-0891b2)](#capability-matrix)
 [![Node](https://img.shields.io/badge/node-%5E22.19%20%7C%7C%20%3E%3D24-339933)](package.json)
 
-**Let an AI agent operate the ComfyUI canvas you are actually looking at** — not the headless
-`/prompt` API, but the graph on your screen. Read and edit workflows, add and wire nodes, tune
-parameters, tidy the layout, open and close workflow tabs, name and file them properly, run
-batches, and pull finished images and videos back.
+**Two hands on one canvas.** You and the agent work the ComfyUI graph you actually have open —
+the real LiteGraph editor, its own panels, its own shortcuts, nothing re-skinned and no
+API-format round-trip behind your back. You drag a node; it wires the next ten. It renames a
+node; the tab title changes while you watch. You keep the hand-feel, it takes the tedium, at
+machine speed: read and edit the live graph, add and wire nodes, tune parameters, rename,
+tidy the layout, open and close workflow tabs, run batches, and pull finished images and
+videos back into the conversation.
 
 Works three ways, from the same install:
 
