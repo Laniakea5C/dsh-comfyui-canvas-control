@@ -146,11 +146,32 @@ npx dsh-comfyui-canvas-control comfyui-canvas --help    # 其余
 | ComfyUI | 近期版本均可；桥接是自定义节点，装完要重启 |
 | DSH（仅形态 A） | `@deepseek-ai/dsh-tools` + `@deepseek-ai/schemastery`，版本见 `peerDependencies` |
 
+| 平台 | Windows 与 macOS 是实测目标；Linux 除 `comfyui_reload` 外都可用 |
+
+### 平台支持
+
+插件本身没有平台门禁：`package.json` 里没有 `os` 字段，浏览器客户端里没有 `process.platform` 分支，
+ComfyUI 桥接是纯 Python 且只做分隔符归一。真正按系统变化的是**别的 MCP 客户端把配置存在哪**，
+所以由 `bin/paths.mjs` 选根目录，`test/verify-platform-paths.mjs` 把三个系统都锁住。
+
+| | Windows | macOS | Linux |
+|---|:--:|:--:|:--:|
+| DSH 工具 | 41/41 | 40/41 | 40/41 |
+| `comfyui_reload`（按端口找进程再杀掉） | ✅ | ✖ 自己重启 ComfyUI | ✖ 同上 |
+| 画布标签页、分屏、技能、桥接、MCP 服务 | ✅ | ✅ | ✅ |
+| `comfyui-canvas` CLI | ✅ 全部客户端 | ✅ 全部客户端 | ⚠ Claude Desktop 与 Trae 没有 Linux 版 |
+
+`comfyui_reload` 是唯一的 Windows 专属工具。它靠 `netstat` + `taskkill` 定位进程，所以在其他系统上
+**直接抛一句说明白的话**，不会做一半才失败。
+
+**测试边界说实话**：各系统的路径差异是逐平台单测的，但整条链路只在 Windows 上端到端跑过。
+macOS 的支持是「按构造正确」，不是「跑过 soak test」。那边要是坏了，那是 bug，值得报。
+
 ## 开发
 
 ```bash
-npm run check   # 8 个 JS 入口逐个 node --check
-npm test        # 49 + 53 + 49 + 38 + 30 = 219 项断言
+npm run check   # 9 个 JS 入口逐个 node --check
+npm test        # 49 + 53 + 49 + 38 + 30 + 24 = 243 项断言
 node scripts/check-pack.mjs   # 28 项打包体检（体积、必备文件、不许有图片）
 ```
 
@@ -161,6 +182,7 @@ node scripts/check-pack.mjs   # 28 项打包体检（体积、必备文件、不
 | `test/verify-skill-sync.mjs` | 随包技能同步的六个分支（安装/保持/更新/备份/缺件/无版本） |
 | `test/verify-skill-coverage.mjs` | 工具↔技能对账：工具全覆盖、文档无自相矛盾、安装位逐字节一致 |
 | `mcp/selftest.mjs` | 真 stdio 跑 MCP 协议对假 ComfyUI：版本协商、`not_found` 轮询、超时、无前端上报 |
+| `test/verify-platform-paths.mjs` | 三系统的配置根目录：macOS 走 Application Support（绝不出现 AppData）、Windows 认 `%APPDATA%`、Linux 认 `$XDG_CONFIG_HOME`；本系统没有该客户端的构架时返回 null，而不是编一个像样的路径 |
 
 CI 在 **ubuntu-latest 与 windows-latest** 双平台跑这些，外加打包体检。
 

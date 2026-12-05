@@ -7,6 +7,40 @@
 [`docs/history/PLAN-v0.1.6.md`](docs/history/PLAN-v0.1.6.md) 与上游仓库；本文件从
 独立发行版 1.0.0 起算。
 
+## 1.1.1 — 2026-12-05
+
+### 修复：macOS / Linux 上的配置路径会写到没人读的地方
+
+`bin/cli.mjs` 里每条「应用配置」路径都写成
+`process.env.APPDATA || path.join(HOME, 'AppData', 'Roaming')`。Windows 上没问题；
+macOS 上 `APPDATA` 为空，于是回落到 `~/AppData/Roaming` —— 一个不存在、且**没有任何客户端会读**的目录，
+而 `--write` 照样打印「已写入」。失败是静默的，用户只会奇怪「配了怎么不生效」。
+
+受影响的是三个挂在应用配置根下的客户端：Claude Desktop、Trae、Trae CN。其余 9 个客户端
+直接挂在 `$HOME` 下，三个系统同一形状，本来就没问题。
+
+- 新增 **`bin/paths.mjs`**：把「配置根」按平台选出来 —— Windows `%APPDATA%`、
+  macOS `~/Library/Application Support`、Linux `$XDG_CONFIG_HOME || ~/.config`。
+  当前系统没有某客户端的构建时返回 `null`，而不是编一个像样的路径。
+- 新增 **`test/verify-platform-paths.mjs`（24 项断言）**：锁三系统 × 12 客户端。
+  做过破坏实验 —— 把 `darwin` 分支改回旧写法，4 条断言立刻变红。
+- `comfyui-canvas list` 与 `mcp` 现在会说明「本系统无」，`doctor` 表头标出当前平台。
+- ComfyUI 发现候选按平台分开：在 macOS 上不再去探 `C:/` 与 `H:/`，排错时那串
+  「试过这些位置」不会再把人引到不存在的路径。
+- `docs/client-matrix.md` 新增 §0.6 平台差异表；两份 README 新增「平台支持」节。
+
+### 已知边界（写进文档，不靠用户自己发现）
+
+- `comfyui_reload` 是唯一的 Windows 专属工具（靠 `netstat` + `taskkill` 定位进程）。
+  其他系统上它**直接抛一句说明白的话**，不会做一半才失败。
+- 各系统的路径差异是逐平台单测的；整条链路仍然只在 Windows 上端到端跑过。
+  macOS 的支持是「按构造正确」，不是「跑过 soak test」。
+
+### 版本口径
+
+桥接节点（`version.json` / `__version__`）保持 **1.0.0** 不变：本次一个字节都没改桥接。
+上面「三处保持一致」说的是动到桥接的版本。
+
 ## 1.1.0 — 2026-12-05
 
 ### 跨客户端：MCP + CLI（v1.1.0 主线）

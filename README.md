@@ -157,11 +157,34 @@ Two behaviours that took real debugging and are worth knowing:
 | ComfyUI | any recent version; the bridge is a custom node, restart after installing |
 | DSH (mode A only) | `@deepseek-ai/dsh-tools` + `@deepseek-ai/schemastery` per `peerDependencies` |
 
+| Platform | Windows and macOS are the tested targets; Linux works for everything except `comfyui_reload` |
+
+### Platforms
+
+The plugin carries no OS gate: no `os` field in `package.json`, no `process.platform` branching in
+the browser client, and the ComfyUI bridge is plain Python that only normalises separators. What
+does differ per OS is where the *other* MCP clients keep their config, so `bin/paths.mjs` picks the
+root and `test/verify-platform-paths.mjs` locks all three.
+
+| | Windows | macOS | Linux |
+|---|:--:|:--:|:--:|
+| DSH tools | 41/41 | 40/41 | 40/41 |
+| `comfyui_reload` (find the PID on a port, kill it) | ✅ | ✖ restart ComfyUI yourself | ✖ same |
+| Canvas tab, split panel, skill, bridge, MCP server | ✅ | ✅ | ✅ |
+| `comfyui-canvas` CLI | ✅ all clients | ✅ all clients | ⚠ Claude Desktop and Trae ship no Linux build |
+
+`comfyui_reload` is the only Windows-only tool. It refuses with a sentence that says so — it does
+not fail halfway — because it identifies the process by `netstat`/`taskkill`.
+
+**Honest scope of the testing:** the OS differences are unit-tested per platform, but the whole
+thing has only been run end to end on Windows. macOS support is by construction, not by a passing
+soak test. If something breaks there, that is a bug worth reporting, not expected behaviour.
+
 ## Development
 
 ```bash
-npm run check   # node --check on all 8 JS entry points
-npm test        # 49 + 53 + 49 + 38 + 30 = 219 assertions
+npm run check   # node --check on all 9 JS entry points
+npm test        # 49 + 53 + 49 + 38 + 30 + 24 = 243 assertions
 node scripts/check-pack.mjs   # 28 packaging assertions (size, required files, no images)
 ```
 
@@ -172,6 +195,7 @@ node scripts/check-pack.mjs   # 28 packaging assertions (size, required files, n
 | `test/verify-skill-sync.mjs` | the six bundled-skill sync branches (install / keep / update / backup / missing / no version) |
 | `test/verify-skill-coverage.mjs` | tool↔skill parity: all tools in the matrix, no self-contradicting doc lines, installed copy byte-identical |
 | `mcp/selftest.mjs` | MCP protocol over real stdio against a fake ComfyUI: version negotiation, `not_found` polling, timeout, no-frontend paths |
+| `test/verify-platform-paths.mjs` | the per-OS config roots: macOS uses Application Support (never `AppData`), Windows honours `%APPDATA%`, Linux honours `$XDG_CONFIG_HOME`, and a client with no build on this OS answers `null` instead of a plausible path |
 
 CI runs these on **ubuntu-latest and windows-latest** plus the packaging check.
 

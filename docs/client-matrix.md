@@ -89,6 +89,30 @@
 - **客户端配置位置/键名**：逐个标了「官方」「实测」「未核实」。
 - **逐客户端点通**：**没有做**，也做不了——9 个客户端里 6 个本机没装（见第 4 节）。所以片段标「可用」指的是「写法与路径已核实，且服务端能被拉起」，不指「我在这个客户端里亲眼看到工具列表」。
 
+### 0.6 平台差异：配置路径按系统走（2026-12-05 修）
+
+路径不是常量，是函数。三个根目录：
+
+| 系统 | 应用配置根 | 依据 |
+|---|---|---|
+| Windows | `%APPDATA%`（未设则 `~/AppData/Roaming`） | 环境变量 |
+| macOS | `~/Library/Application Support` | 系统约定 |
+| Linux | `$XDG_CONFIG_HOME`，未设则 `~/.config` | XDG |
+
+**挂在「应用配置根」下的客户端**（其余客户端直接挂在 `$HOME` 下，三个系统同一形状）：
+
+| 客户端 | Windows | macOS |
+|---|---|---|
+| Claude Desktop | `%APPDATA%\Claude\claude_desktop_config.json` | `~/Library/Application Support/Claude/claude_desktop_config.json` |
+| Trae | `%APPDATA%\Trae\User\mcp.json` | `~/Library/Application Support/Trae/User/mcp.json` |
+| Trae CN | `%APPDATA%\Trae CN\User\mcp.json` | `~/Library/Application Support/Trae CN/User/mcp.json` |
+
+> **2026-12-05 之前这里是错的。** 旧代码把每条路径写成 `process.env.APPDATA || path.join(HOME,'AppData','Roaming')`；macOS 上 `APPDATA` 为空，于是落到一个不存在的 `~/AppData/Roaming`，而 `--write` 照样打印「已写入」。现在 `bin/paths.mjs` 按平台选根目录，`test/verify-platform-paths.mjs` 用 24 条断言锁三个系统，并做过破坏实验：把 `darwin` 分支改回旧写法，4 条断言立刻变红。
+
+**没有 Linux 构建的客户端**：Claude Desktop、Trae、Trae CN 只发布 Windows 与 macOS 版。Linux 上这三个返回「本系统无」，不提供 `--write` —— 写进去也没有进程会读。
+
+本文件第 1、2 节的路径示例全部是 **Windows** 的。macOS 上把上表那三行换成第二列，其余客户端不变。
+
 ---
 
 ## 1. 总表

@@ -42,7 +42,7 @@
 ### `comfyui_read_source` / `comfyui_edit_source`
 开发自定义节点用，日常画布操作不需要。
 `read_source(node)` 列目录；`read_source(node, path)` 读文件。
-`edit_source(node, path, content)` 写文件 → 之后要 `comfyui_reload`。
+`edit_source(node, path, content)` 写文件 → 之后要 `comfyui_reload`（**仅 Windows**；macOS / Linux 手动重启 ComfyUI 进程）。
 
 ### `comfyui_debug`
 无参数。检查画布结构问题（未连接的必需输入），会闪红提示节点，**不运行**。
@@ -327,7 +327,7 @@ matrix: {fields:[{nodeId,key,values:[...]}], mode:"zip"|"product"}
 
 ## 七、维护类（日常不用）
 
-`comfyui_setup_bridge`（装桥接节点到 ComfyUI）、`comfyui_reload`（重启 ComfyUI 让节点代码生效）、`comfyui_upgrade`（升级 ComfyUI 与自定义节点）、`comfyui_load_workflow`（把 JSON 灌进当前标签，**不绑文件**，会导致另存副本，正常情况别用）。
+`comfyui_setup_bridge`（装桥接节点到 ComfyUI）、`comfyui_reload`（重启 ComfyUI 让节点代码生效；仅 Windows，其他系统会明确报错）、`comfyui_upgrade`（升级 ComfyUI 与自定义节点）、`comfyui_load_workflow`（把 JSON 灌进当前标签，**不绑文件**，会导致另存副本，正常情况别用）。
 
 ---
 

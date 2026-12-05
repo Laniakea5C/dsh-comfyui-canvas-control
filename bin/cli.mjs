@@ -18,6 +18,7 @@ import { copyFileSync, existsSync, mkdirSync, readFileSync, readdirSync, statSyn
 import { homedir } from 'node:os'
 import nodePath from 'node:path'
 import { fileURLToPath } from 'node:url'
+import { clientConfigPath, comfyuiCandidates, unsupportedReason } from './paths.mjs'
 
 const HERE = nodePath.dirname(fileURLToPath(import.meta.url))
 const PKG_ROOT = nodePath.resolve(HERE, '..')
@@ -27,8 +28,15 @@ const BRIDGE_SRC = nodePath.join(PKG_ROOT, 'comfyui-bridge', 'ComfyUI-DSH-Canvas
 const SKILL_SRC = nodePath.join(PKG_ROOT, 'skill', 'comfyui-canvas-control')
 
 const HOME = homedir()
-const APPDATA = process.env.APPDATA || nodePath.join(HOME, 'AppData', 'Roaming')
+const PLATFORM = process.platform
 const p = (...s) => nodePath.join(...s)
+/**
+ * 这个客户端在当前系统的配置文件路径；当前系统没有已知位置时返回 null。
+ * 早先这里写的是 `process.env.APPDATA || path.join(HOME,'AppData','Roaming')`，
+ * 在 macOS 上 APPDATA 为空 → 落到 ~/AppData/Roaming —— 一个谁都读不到的空目录，
+ * 而 --write 还会报成功。现在按平台选根目录（见 bin/paths.mjs）。
+ */
+const cfg = (id) => clientConfigPath(id, { platform: PLATFORM, home: HOME, env: process.env })
 
 // ── 客户端注册表 ─────────────────────────────────────────────────
 // 每条都注明证据强度：official=官方文档明写；local=本机实测存在；
@@ -36,7 +44,7 @@ const p = (...s) => nodePath.join(...s)
 const CLIENTS = {
   'claude-desktop': {
     label: 'Claude Desktop（桌面应用）',
-    config: p(APPDATA, 'Claude', 'claude_desktop_config.json'),
+    config: cfg('claude-desktop'),
     format: 'json',
     keyPath: ['mcpServers'],
     shape: 'stdio',
@@ -47,7 +55,7 @@ const CLIENTS = {
   },
   'claude-code': {
     label: 'Claude Code CLI',
-    config: p(HOME, '.claude.json'),
+    config: cfg('claude-code'),
     format: 'json',
     keyPath: ['mcpServers'],
     shape: 'stdio',
@@ -57,7 +65,7 @@ const CLIENTS = {
   },
   antigravity: {
     label: 'Antigravity（Google）',
-    config: p(HOME, '.gemini', 'config', 'mcp_config.json'),
+    config: cfg('antigravity'),
     format: 'json',
     keyPath: ['mcpServers'],
     shape: 'stdio',
@@ -67,7 +75,7 @@ const CLIENTS = {
   },
   zcode: {
     label: 'ZCode（智谱）',
-    config: p(HOME, '.zcode', 'cli', 'config.json'),
+    config: cfg('zcode'),
     format: 'json',
     // ZCode 的键是 mcp.servers，不是 mcpServers —— 这是它最容易配错的地方。
     keyPath: ['mcp', 'servers'],
@@ -79,7 +87,7 @@ const CLIENTS = {
   },
   kimi: {
     label: 'Kimi Code（CLI + 桌面端共用配置）',
-    config: p(HOME, '.kimi-code', 'mcp.json'),
+    config: cfg('kimi'),
     format: 'json',
     keyPath: ['mcpServers'],
     shape: 'stdio',
@@ -89,7 +97,7 @@ const CLIENTS = {
   },
   qwen: {
     label: '千问 Qwen Code CLI',
-    config: p(HOME, '.qwen', 'settings.json'),
+    config: cfg('qwen'),
     format: 'json',
     keyPath: ['mcpServers'],
     shape: 'stdio',
@@ -99,7 +107,7 @@ const CLIENTS = {
   },
   trae: {
     label: 'Trae（字节，国际版）',
-    config: p(APPDATA, 'Trae', 'User', 'mcp.json'),
+    config: cfg('trae'),
     format: 'json',
     keyPath: ['mcpServers'],
     shape: 'stdio',
@@ -109,7 +117,7 @@ const CLIENTS = {
   },
   'trae-cn': {
     label: 'Trae CN（国内版）',
-    config: p(APPDATA, 'Trae CN', 'User', 'mcp.json'),
+    config: cfg('trae-cn'),
     format: 'json',
     keyPath: ['mcpServers'],
     shape: 'stdio',
@@ -119,7 +127,7 @@ const CLIENTS = {
   },
   minimax: {
     label: 'MiniMax Code（桌面 + mcode CLI）',
-    config: p(HOME, '.minimax', 'mcp.json'),
+    config: cfg('minimax'),
     format: 'json',
     keyPath: ['mcpServers'],
     shape: 'stdio',
@@ -130,7 +138,7 @@ const CLIENTS = {
   },
   cursor: {
     label: 'Cursor',
-    config: p(HOME, '.cursor', 'mcp.json'),
+    config: cfg('cursor'),
     format: 'json',
     keyPath: ['mcpServers'],
     shape: 'stdio',
@@ -141,7 +149,7 @@ const CLIENTS = {
   },
   codex: {
     label: 'Codex CLI',
-    config: p(HOME, '.codex', 'config.toml'),
+    config: cfg('codex'),
     format: 'toml',
     keyPath: ['mcp_servers'],
     shape: 'stdio',
@@ -176,7 +184,7 @@ const CLIENTS = {
   },
   'workbuddy-code': {
     label: 'WorkBuddy Code CLI（codebuddy）',
-    config: p(HOME, '.codebuddy', 'mcp.json'),
+    config: cfg('workbuddy-code'),
     format: 'json',
     keyPath: ['mcpServers'],
     shape: 'stdio',
@@ -240,13 +248,9 @@ async function fetchT(url, opts = {}, ms = 8000) {
 function discoverComfyUI(explicit) {
   const candidates = [
     explicit,
-    process.env.COMFYUI_DIR,
-    'H:/AI/ComfyUI',
-    'C:/AI/ComfyUI-Installs/ComfyUI/ComfyUI',
-    p(HOME, 'ComfyUI'),
-    p(HOME, 'Documents', 'ComfyUI'),
-    '/opt/ComfyUI',
-    '/usr/local/ComfyUI',
+    // 平台先分开：在 macOS 上探 C:/ 与 H:/ 只是噪音，排错时那串
+    // 「试过这些位置」会把用户引到不存在的路径上。
+    ...comfyuiCandidates(PLATFORM, HOME, process.env),
   ].filter(Boolean)
   for (const dir of candidates) {
     if (existsSync(p(dir, 'main.py')) && existsSync(p(dir, 'custom_nodes'))) return { dir, candidates }
@@ -415,7 +419,8 @@ function cmdMcp(args) {
   say('')
 
   if (!c.config) {
-    fail('这个客户端不接受本地 MCP 配置文件。')
+    const why = unsupportedReason(target, PLATFORM)
+    fail(why ? `这个客户端在当前系统上没有可用的配置文件位置：${why}` : '这个客户端不接受本地 MCP 配置文件。')
     if (c.skillNote) say(c.skillNote)
     return 1
   }
@@ -471,7 +476,7 @@ async function cmdDoctor() {
     say(`  ${pass ? okMark() : badMark()} ${label}${detail ? `  ${C.dim}${detail}${C.x}` : ''}`)
   }
 
-  say(`${C.b}comfyui-canvas doctor${C.x}   ${C.dim}${base}${C.x}`)
+  say(`${C.b}comfyui-canvas doctor${C.x}   ${C.dim}${base}  ·  ${PLATFORM}${C.x}`)
   say('')
 
   // 1. ComfyUI 在不在
@@ -577,10 +582,14 @@ async function cmdDoctor() {
 
 // ── 子命令：list ─────────────────────────────────────────────────
 function cmdList() {
-  say(`${C.b}支持的客户端${C.x}`)
+  say(`${C.b}支持的客户端${C.x}   ${C.dim}当前系统 ${PLATFORM}${C.x}`)
+  say(`${C.dim}标「本系统无」的客户端不提供 --write：它们没有这个系统的构建，写进去也没人读。${C.x}`)
   say('')
   for (const [name, c] of Object.entries(CLIENTS)) {
-    const mark = c.unverified ? `${C.y}未核实${C.x}` : c.config ? `${C.g}可写${C.x}` : `${C.y}仅界面${C.x}`
+    const why = unsupportedReason(name, PLATFORM)
+  const mark = why
+    ? `${C.y}本系统无${C.x}`
+    : c.unverified ? `${C.y}未核实${C.x}` : c.config ? `${C.g}可写${C.x}` : `${C.y}仅界面${C.x}`
     say(`  ${C.c}${name.padEnd(15)}${C.x} ${mark.padEnd(20)} ${c.label}`)
     if (c.config) say(`  ${' '.repeat(15)} ${C.dim}${c.config}${C.x}`)
     if (c.skills) say(`  ${' '.repeat(15)} ${C.dim}skills: ${c.skills}${C.x}`)
@@ -627,6 +636,8 @@ function help() {
   say(`${C.b}MCP 客户端（在别人的 agent 里用）${C.x}`)
   say(`  comfyui-canvas-mcp                # stdio server，配置里 command 指它即可`)
   say(`  ${C.dim}或直接用：npx -y ${pkg.name} comfyui-canvas-mcp${C.x}`)
+  say('')
+  say(`${C.dim}配置路径按系统自动选：Windows 用 %APPDATA%，macOS 用 ~/Library/Application Support，Linux 用 $XDG_CONFIG_HOME。${C.x}`)
   say('')
   say(`${C.b}环境变量${C.x}`)
   say(`  COMFYUI_BASE_URL      默认 http://127.0.0.1:8188`)
