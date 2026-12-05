@@ -67,6 +67,7 @@ description: 用 dsh-comfyui-canvas-control 插件的 41 个工具完整操控**
    - 节点名用 `comfyui_rename_node` 改成**中文可读含义**（如把 `UNETLoader` 改成「H3-Video DiT (nfp4)」），让画布读起来像带注释的流程图，而不是一堆英文类名。
    - **改名后保存必须用 `comfyui_save_workflow_snapshot`，不是 `comfyui_save_workflow`**（v0.1.19 真机取证）：普通 `save_workflow` 走前端 `changeTracker`，其序列化器对普通 `LGraphNode` 有短路 `if (constructor===LGraphNode && lastSerialization) return {...lastSerialization, mode, pos}` —— **只写回 pos 和 mode，标题被回退成加载时的旧值**。实测先 `rename_node` 改标题→`save_workflow`→磁盘 `title` 字段 0 个，标题全丢。`save_workflow_snapshot` 走 `graph.serialize()` 完整快照并让后端直接写文件，标题能真正落盘（实测 19 节点 / title 保留 / 17108B）。
    - 不涉及改名、只改参数/布局时 `comfyui_save_workflow` 仍可用；但只要这次**改过节点标题**，就用 `comfyui_save_workflow_snapshot`。
+   - 落盘 JSON 里标题字段的真名与前端写法**不同**：前端序列化器读的是 `node.lastSerialization`，但写进文件的键是 `node._state.last_serialization`（蛇形、带下划线）。所以想直接从磁盘快照核对标题，要查 `_state.last_serialization.title`；拿驼峰名去查会得到 `undefined`，很容易误判成「标题没存进去」——而这正是本工具要解决的那件事。
 
    提示：`save_workflow_snapshot` 的 `path` 用相对 user 根的路径（如 `workflows/开场40s.json`），省略则用当前标签路径。改名+保存后务必用 `comfyui_read_workflow` 回读确认 `workflow.nodes[].title` 在磁盘快照里。
    - 已有工作流要归位用 `comfyui_rename_workflow`（`name` 可带子目录），或 `comfyui_save_workflow_as` 另存副本到目标文件夹；两者都**拒绝覆盖同名**，安全。
