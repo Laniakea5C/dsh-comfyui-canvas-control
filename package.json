@@ -53,7 +53,7 @@
   },
   "scripts": {
     "check": "node --check lib/index.js && node --check lib/client.js && node --check lib/utils.js && node --check lib/skill-sync.js && node --check comfyui-bridge/ComfyUI-DSH-Canvas/entry/bridge.js",
-    "test": "node test/verify-single-frame.mjs && node test/verify-module-dom.mjs && node test/verify-skill-sync.mjs"
+    "test": "node test/verify-single-frame.mjs && node test/verify-module-dom.mjs && node test/verify-skill-sync.mjs && node test/verify-skill-coverage.mjs"
   },
   "dsh": {
     "client": {

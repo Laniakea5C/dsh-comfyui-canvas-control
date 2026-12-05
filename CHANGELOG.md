@@ -82,6 +82,10 @@
 - 静态不变量：源码中 `createElement("iframe")` 出现 **1 次**；`_dsh_reload` /
   `TAB_FRAME_NAV` / `syncTabFrameOnline` / `markCanvasFrameStale` /
   `querySelector("iframe")` 残留均为 **0**。
+- `npm test` —— `test/verify-skill-coverage.mjs` **38/38 PASS**（工具 ↔ 技能对账：
+  41 个注册工具在 `references/tool-matrix.md` 全覆盖、7 个本包增量能力在 SKILL.md 都有
+  记载；技能内部无「改名后仍用普通保存」的矛盾表述；安装位技能与包内母版逐字节一致；
+  frontmatter 的 name/description/version 齐全且 description 带本包名与工具数）。
 
 ### Known issues
 

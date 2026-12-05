@@ -141,7 +141,7 @@ description: 用 dsh-comfyui-canvas-control 插件的 41 个工具完整操控**
 | 改名 / 移到文件夹 | `comfyui_rename_workflow` | `name` 可带子目录；拒绝覆盖同名 |
 | **另存到文件夹（留原件）** | `comfyui_save_workflow_as` | 复制一份到目标路径并切过去，原文件不动；直接落盘，无需再 save |
 | 保存当前 | `comfyui_save_workflow` | 把内存改动写回当前文件 |
-| 节点改名 | `comfyui_rename_node` | 只改显示标题，改完需 `save_workflow` |
+| 节点改名 | `comfyui_rename_node` | 只改显示标题；改完**必须**用 `comfyui_save_workflow_snapshot` 落盘（普通 `save_workflow` 会把标题退回旧值，见铁律 9） |
 
 **关闭语义要跟用户讲清**：`comfyui_close_workflow` 只是从标签栏移除，磁盘文件原样保留。真想删文件不归本插件管。
 
@@ -160,7 +160,7 @@ description: 用 dsh-comfyui-canvas-control 插件的 41 个工具完整操控**
 ```
 要保留的新工作流？
 ├─ 是 → comfyui_create_workflow path="<已有分级目录>/<规范名>"
-│        └─ 加节点 → rename_node 改中文标题 → save_workflow 落盘
+│        └─ 加节点 → rename_node 改中文标题 → save_workflow_snapshot 落盘
 └─ 否（临时试验）→ comfyui_new_canvas（用完 close，不落盘）
 已有工作流要归位？ → comfyui_rename_workflow name="<目标目录>/<规范名>"
 想留原件又造一份？ → comfyui_save_workflow_as path="<目标目录>/<规范名>"
@@ -218,7 +218,7 @@ description: 用 dsh-comfyui-canvas-control 插件的 41 个工具完整操控**
 | 批量跑完文件互相覆盖 | 没传 `outputStem` | 传了会自动编号 `<stem>.<NN>.<ext>` |
 | 新命令报 `unknown command: rename_node` | 页面加载的还是旧 bridge.js（扩展 js 有缓存） | 在 ComfyUI 页面强制刷新一次（Ctrl+F5）；后端 serve 的字节已是新版不代表前端已加载 |
 | `save_workflow_as` 报 already exists | 目标路径有同名文件 | 换名字或文件夹；不会覆盖，这是保护 |
-| `rename_node` 后重开标题没变 | 没保存 | `rename_node` 不自动落盘，改完 `comfyui_save_workflow` |
+| `rename_node` 后重开标题没变 | 用了普通 `save_workflow`——它把标题退回加载时的旧值 | 改完用 `comfyui_save_workflow_snapshot` 重存，再 `comfyui_read_workflow` 核对 `nodes[].title` |
 
 ## 参数硬规则（本机约定，别自己发明）
 
