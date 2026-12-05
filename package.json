@@ -54,8 +54,8 @@
     }
   },
   "scripts": {
-    "check": "node --check lib/index.js && node --check lib/client.js && node --check lib/utils.js && node --check lib/skill-sync.js && node --check comfyui-bridge/ComfyUI-DSH-Canvas/entry/bridge.js",
-    "test": "node test/verify-single-frame.mjs && node test/verify-module-dom.mjs && node test/verify-skill-sync.mjs && node test/verify-skill-coverage.mjs"
+    "check": "node --check lib/index.js && node --check lib/client.js && node --check lib/utils.js && node --check lib/skill-sync.js && node --check comfyui-bridge/ComfyUI-DSH-Canvas/entry/bridge.js && node --check bin/cli.mjs && node --check mcp/server.mjs && node --check mcp/selftest.mjs",
+    "test": "node test/verify-single-frame.mjs && node test/verify-module-dom.mjs && node test/verify-skill-sync.mjs && node test/verify-skill-coverage.mjs && node mcp/selftest.mjs"
   },
   "dsh": {
     "client": {
@@ -67,5 +67,9 @@
     "bundle": {
       "patch": "./cordis.patch.yml"
     }
+  },
+  "bin": {
+    "comfyui-canvas": "./bin/cli.mjs",
+    "comfyui-canvas-mcp": "./mcp/server.mjs"
   }
 }

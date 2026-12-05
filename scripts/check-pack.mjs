@@ -32,6 +32,8 @@ const REQUIRED = [
   'comfyui-bridge/ComfyUI-DSH-Canvas/__init__.py',
   'comfyui-bridge/ComfyUI-DSH-Canvas/version.json',
   'comfyui-bridge/ComfyUI-DSH-Canvas/entry/bridge.js',
+  'mcp/server.mjs',
+  'bin/cli.mjs',
   'skill/comfyui-canvas-control/SKILL.md',
   'README.md',
   'LICENSE',
@@ -136,6 +138,10 @@ ok('version 合法 semver', /^\d+\.\d+\.\d+/.test(pkg.version ?? ''), pkg.versio
 ok('无安装期钩子脚本（市场安全审查会看）',
    !['preinstall', 'install', 'postinstall', 'prepare'].some((k) => pkg.scripts?.[k]),
    Object.keys(pkg.scripts ?? {}).join(','))
+ok('声明了 comfyui-canvas-mcp 的 bin 入口', Boolean(pkg.bin?.['comfyui-canvas-mcp']),
+   JSON.stringify(pkg.bin ?? {}))
+ok('声明了 comfyui-canvas 的 bin 入口', Boolean(pkg.bin?.['comfyui-canvas']),
+   JSON.stringify(pkg.bin ?? {}))
 ok('keyword 含 dsh-plugin（GitHub 主题与市场发现用）',
    (pkg.keywords ?? []).includes('dsh-plugin'), (pkg.keywords ?? []).join(','))
 
