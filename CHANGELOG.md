@@ -7,7 +7,21 @@
 [`docs/history/PLAN-v0.1.6.md`](docs/history/PLAN-v0.1.6.md) 与上游仓库；本文件从
 独立发行版 1.0.0 起算。
 
-## Unreleased
+## 1.1.0 — 2026-12-05
+
+### 跨客户端：MCP + CLI（v1.1.0 主线）
+
+- 新增 **零依赖 MCP server**（`mcp/server.mjs`）：把画布操控能力暴露给任何支持 MCP 的
+  agent 客户端 —— Claude Desktop / Claude Code / ChatGPT / Kimi / Trae / WorkBuddy /
+  ZCode / 千问 / Antigravity / MiniMax。36 个工具，其中 34 个沿用 DSH 侧的 `comfyui_*`
+  原名，同一份技能两边都能用。仅用 Node 内置模块，不引任何第三方包。
+- 新增 **CLI**（`comfyui-canvas`）：`install` 装桥接、`skill` 写技能、`mcp` 生成/写入各
+  客户端配置、`doctor` 一次体检六项。`package.json` 增加 `bin`：
+  `comfyui-canvas` 与 `comfyui-canvas-mcp`。
+- 新增 `docs/client-matrix.md`：9 个客户端的配置矩阵。7 个已核实，2 个（千问-通义灵码侧、
+  WorkBuddy 桌面端）官方未公布落盘路径，**明确标注未核实**而非编造。
+- 新增 `mcp/selftest.mjs`（30 项）：假 ComfyUI + 真 stdio JSON-RPC，覆盖版本协商、
+  `not_found` 轮询、超时、无前端上报等失败路径。
 
 ### 发布准备（面向公开分发）
 

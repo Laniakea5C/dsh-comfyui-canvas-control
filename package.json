@@ -1,6 +1,6 @@
 {
   "name": "dsh-comfyui-canvas-control",
-  "version": "1.0.0",
+  "version": "1.1.0",
   "description": "Operate the ComfyUI canvas the user is actually looking at: read/edit/run workflows, wire nodes, tidy the layout, open and close workflow tabs, name and file them properly, and pull finished images and videos out — plus the matching agent skill, synced automatically.",
   "keywords": [
     "dsh",
@@ -71,5 +71,21 @@
   "bin": {
     "comfyui-canvas": "./bin/cli.mjs",
     "comfyui-canvas-mcp": "./mcp/server.mjs"
+  },
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/Laniakea5C/dsh-comfyui-canvas-control.git"
+  },
+  "homepage": "https://github.com/Laniakea5C/dsh-comfyui-canvas-control#readme",
+  "bugs": {
+    "url": "https://github.com/Laniakea5C/dsh-comfyui-canvas-control/issues"
+  },
+  "author": {
+    "name": "Laniakea5C",
+    "url": "https://github.com/Laniakea5C"
+  },
+  "publishConfig": {
+    "registry": "https://registry.npmjs.org",
+    "access": "public"
   }
 }
