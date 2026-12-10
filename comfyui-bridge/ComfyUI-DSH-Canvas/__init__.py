@@ -74,6 +74,10 @@ def _client_summary() -> list[dict]:
             "lastSeen": info.get("last_seen"),
             "ageSeconds": round(time.time() - info.get("last_seen", time.time()), 1),
             "isLastReporter": cid == _latest.get("client_id"),
+            # v0.1.15: framed=True 表示这个前端跑在 iframe 里（= DSH 内嵌画布）。
+            # 宿主据此按 controlEmbedded / controlBrowser 两个开关收窄命令目标。
+            "framed": info.get("framed"),
+            "kind": ("embedded" if info.get("framed") else "external") if info.get("framed") is not None else "unknown",
             "tabCount": info.get("tab_count"),
             "activePath": info.get("active_path"),
             "tabs": info.get("tabs"),
@@ -107,6 +111,19 @@ async def get_workflow(request):
     if denied:
         return denied
     return web.json_response({**_latest, "clients": _client_summary()})
+
+
+@server.PromptServer.instance.routes.get("/dsh-bridge/clients")
+async def get_clients(request):
+    """只回在线前端清单（轻量）。宿主每次发命令前用它决定投给谁。
+
+    为什么不复用 /dsh-bridge/workflow：那个端点带上整份 workflow（本机实测 269KB），
+    当探针用会白白拖慢每一次命令。
+    """
+    denied = _reject_unauthorized(request)
+    if denied:
+        return denied
+    return web.json_response({"clients": _client_summary()})
 
 
 @server.PromptServer.instance.routes.post("/dsh-bridge/report")
@@ -147,6 +164,7 @@ async def report(request):
             "tab_count": data.get("tabCount"),
             "active_path": data.get("activePath"),
             "tabs": data.get("tabs"),
+            "framed": data.get("framed"),
         }
     return web.json_response({"accepted": True})
 

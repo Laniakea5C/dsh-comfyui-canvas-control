@@ -3,5 +3,9 @@
   "plugin.summary": "在对话里直接操控界面上正在运行的 ComfyUI 画布，并随包提供配套 agent 技能。",
   "section.title": "ComfyUI 画布",
   "field.baseUrl": "ComfyUI 地址",
-  "field.port": "端口（可选）"
+  "field.port": "端口（可选）",
+  "field.canvasMode": "运行模式：内嵌（画布在 DSH 内）/ 外部（画布在浏览器，插件只连）",
+  "field.browserOpenOnRestart": "外部模式：启动 / 重启后自动打开浏览器",
+  "field.browserTarget": "外部模式：用哪个浏览器打开",
+  "field.browserCommand": "外部模式：自定义浏览器命令（可用 {url} 占位符）"
 }

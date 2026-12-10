@@ -3,5 +3,9 @@
   "plugin.summary": "Operate the live ComfyUI canvas from the conversation, and ship the matching agent skill.",
   "section.title": "ComfyUI Canvas Control",
   "field.baseUrl": "ComfyUI URL",
-  "field.port": "Port (optional)"
+  "field.port": "Port (optional)",
+  "field.canvasMode": "Run mode: embedded (canvas inside DSH) / external (canvas in a browser, plugin only connects)",
+  "field.browserOpenOnRestart": "External mode: open a browser after launch / restart",
+  "field.browserTarget": "External mode: which browser to open",
+  "field.browserCommand": "External mode: custom browser command ({url} placeholder supported)"
 }

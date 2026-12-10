@@ -50,8 +50,15 @@ function report() {
     // 后端靠它做精确投递：多窗口/多标签现场，命令要发给真正持有目标工作流的那个前端，
     // 而不是「最后一个上报的」（旧做法，真机实测会导致改到用户没在看的那一页）。
     const tabInfo = readOpenTabs();
+    // v0.1.15: 上报「我是不是跑在 iframe 里」。
+    // 这是宿主区分「DSH 内嵌画布」与「浏览器/原生窗口画布」的唯一可靠判据 ——
+    // 两者的 location 都是 http://127.0.0.1:8188，URL 上根本分不出来。
+    // 跨域访问 window.top 会抛 SecurityError，抛了就按「内嵌」算（保守）。
+    let framed = true;
+    try { framed = window.self !== window.top; } catch { framed = true; }
     const body = {
       clientId: CLIENT_ID,
+      framed: framed,
       nodes: summarize(graph),
       workflow: serializeGraph(graph),
       prompt: null, // API-format prompt lands with the run path (M2)
