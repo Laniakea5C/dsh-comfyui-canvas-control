@@ -9,7 +9,7 @@
 
 # Bridge release version. The DSH plugin compares this against its embedded
 # copy (see version.json) to decide whether an update is needed.
-__version__ = "1.0.0"
+__version__ = "1.1.0"
 
 import os
 import time

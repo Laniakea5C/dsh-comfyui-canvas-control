@@ -41,7 +41,16 @@
     "README.zh.md",
     "CHANGELOG.md",
     "LICENSE",
-    "NOTICE"
+    "NOTICE",
+    "!**/*.bak-*",
+    "!**/__pycache__",
+    "!**/*.pyc",
+    "!**/*.pyo",
+    "!**/.pytest_cache",
+    "!**/*.log",
+    "!**/*.tmp",
+    "!**/*.orig",
+    "!**/*.rej"
   ],
   "engines": {
     "node": "^22.19.0 || >=24.0.0"

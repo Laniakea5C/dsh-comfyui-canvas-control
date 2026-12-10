@@ -53,6 +53,23 @@ function makeEl(tag) {
   return {
     tagName: tag, style: makeStyle(), title: "", src: "", parentNode: null, attrs: {},
     setAttribute(k, v) { this.attrs[k] = v; },
+    // 真实 DOM 元素一定有 addEventListener。v1.2.0 在 iframe 上挂了
+    // `load` 监听（记录 FRAME_NAV.loadedAt），假 DOM 当时没实现这个方法，
+    // 于是这个测试从 v1.2.0 起一直红着 —— 不是产品代码错，是假 DOM 缺能力。
+    // 这里按最小语义补上：登记回调 + 提供 fire() 让测试可以手动触发。
+    listeners: {},
+    addEventListener(type, fn) {
+      (this.listeners[type] || (this.listeners[type] = [])).push(fn);
+    },
+    removeEventListener(type, fn) {
+      const arr = this.listeners[type];
+      if (!arr) return;
+      const i = arr.indexOf(fn);
+      if (i >= 0) arr.splice(i, 1);
+    },
+    fire(type, ev) {
+      for (const fn of (this.listeners[type] || []).slice()) fn(ev ?? { type });
+    },
   };
 }
 
@@ -148,7 +165,15 @@ ok("owner 释放后隐藏且尺寸归零",
    f1.style.visibility === "hidden" && f1.style.width === "0px",
    f1.style.visibility + "/" + f1.style.width);
 
-console.log("\n=== D. 在线闸门：离线不导航（防白屏）===");
+console.log("\n=== D. 在线闸门：离线也强制导航一次（②' 规则，宁可显示错误页也不留白）===");
+// 这段断言原本写的是「离线不导航、保持隐藏」的旧语义。2026-12-08 那次修复推翻了它：
+// 探针判的是「浏览器能不能 fetch 到 8188」，会被 CORS / 页面 CSP(connect-src) / 代理 /
+// 慢启动误判；而 iframe 导航本身不受这些约束（同一个 ComfyUI 放进跨源 iframe 里渲染
+// 完全正常，无头 Chrome 截图验证过）。把探针当导航总闸，探针一失败就永远停在
+// about:blank —— 浅色主题下就是「整片白 + 顶栏显示已启动」，最难自解释的一种失败。
+// ⇒ 现在的行为是：只要已有入口占用且从未装载过，就**无条件导航一次**（force=true），
+//   让 ComfyUI 或浏览器自己显示连接错误页（可读、可点重试），而不是留白。
+// 所以这里的期望值改成「导航了、可见」，并保留「连续失败会判离线」这条。
 resetFrameNav();
 ST.frame.src = "about:blank";
 publishComfyOnline(false);      // 第 1 次失败：去抖吞掉
@@ -156,8 +181,8 @@ publishComfyOnline(false);      // 第 2 次失败：去抖吞掉
 publishComfyOnline(false);      // 第 3 次失败：达到容忍阈值 → 判离线
 ok("连续 3 次失败后判离线", getOnline() === false, String(getOnline()));
 placeComfyFrame("tab", { left: 0, top: 0, width: 800, height: 600 }, 34);
-ok("离线时不留错误页（src 仍 about:blank）", f1.src === "about:blank", f1.src);
-ok("离线且从未装载 → 隐藏", f1.style.visibility === "hidden", f1.style.visibility);
+ok("离线且从未装载 → 仍强制导航一次（②' 不留白）", f1.src === activeBase, f1.src);
+ok("离线且从未装载 → 可见（让错误页自己说话）", f1.style.visibility === "visible", f1.style.visibility);
 
 console.log("\n=== E. 在线才导航；同目标不重复导航（防跳加载）===");
 publishComfyOnline(true);

@@ -24,3 +24,6 @@ __pycache__/
 *.pyc
 *.pyo
 .venv/
+
+# npm pack 产物
+*.tgz

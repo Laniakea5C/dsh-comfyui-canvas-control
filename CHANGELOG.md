@@ -7,6 +7,114 @@
 [`docs/history/PLAN-v0.1.6.md`](docs/history/PLAN-v0.1.6.md) 与上游仓库；本文件从
 独立发行版 1.0.0 起算。
 
+## 1.2.1 — 2026-12-11
+
+这一版修两个「设置了却不生效」的启动副作用。两个都查到了源码级的真因 —— 上一版
+的做法（删 `--auto-launch`）方向是错的，改对了才发现原先压根没碰到问题的根。
+
+### 修复：内嵌模式下 ComfyUI 仍然自己拉开外部浏览器
+
+**现象**：`canvasMode: embedded`、`browserOpenOnRestart: false`，点启动照样弹出一个
+浏览器窗口（本机是 360，因为它是 http 协议的默认关联程序）。
+
+**为什么上一版的做法无效**：1.2.0 的策略是「内嵌模式把命令行里的 `--auto-launch` 删掉」。
+但本机 `launchCommand` 带着 `--windows-standalone-build`，而 ComfyUI 的这个开关会**强制**
+打开自动拉起 —— 命令行里根本没有 `--auto-launch` 可删：
+
+```python
+# comfy/cli_args.py
+L298:  if args.windows_standalone_build:
+L299:      args.auto_launch = True      # 强制打开，与命令行是否给了 --auto-launch 无关
+L312:  if args.disable_auto_launch:
+L313:      args.auto_launch = False     # 执行顺序在后，可以压住上面那条
+```
+
+消费点在 `main.py` L640-647：`if args.auto_launch:` → `startup_server()` → `webbrowser.open()`。
+
+**改法**：内嵌模式**追加 `--disable-auto-launch`**（而不是删 `--auto-launch`）；外部模式
+追加 `--auto-launch`。两个互斥开关每次都先清干净再按模式挂，避免出现
+`--auto-launch ... --disable-auto-launch` 这种自相矛盾的组合，重复执行结果不变。
+
+### 修复：每次启动都弹一个黑色终端命令行窗口
+
+**为什么 `windowsHide: true` 没用**：它只影响 Node 自己创建窗口的行为，管不住
+**控制台子系统程序** —— Windows 启动 PE `Subsystem = 3 (CUI)` 的程序时，一定会给它分配
+一个控制台。实测两个解释器的 PE 头：
+
+| 可执行文件 | Subsystem | 是否创建 conhost |
+|---|---:|---|
+| `python.exe` | 3（Console） | **会** |
+| `pythonw.exe` | 2（GUI） | 不会 |
+
+两者都在 `.venv\Scripts\` 下，文件名只差一个 `w`。用真实 Node spawn 复刻
+`launchDetached` 的参数（`detached: true` + `windowsHide: true` + stdio 重定向）对照：
+
+```
+python.exe   ->  conhost +1
+pythonw.exe  ->  conhost +0
+```
+
+**改法**：`launchDetached` 在 Windows 上检测到 `argv[0]` 是 `python.exe` 且同目录存在
+`pythonw.exe` 时自动换用后者。参数原样透传，输出依旧重定向进 `launch.log`，不丢日志。
+不满足条件（非 Windows / 不是 python.exe / pythonw 不存在）就按原命令跑，与改动前一致。
+
+### 修复：桥接的两个版本号对不上
+
+`version.json` 在 1.2.0 时改成了 `1.1.0`，但 `__init__.py` 里的 `__version__` 漏改，还停在
+`1.0.0`。插件靠比对这两个值决定要不要更新桥接，不一致会让判断失真。现已对齐为 `1.1.0`。
+
+### 验证方式
+
+不是「改了文件就说修好」，而是用最终命令真实拉起一次 ComfyUI：
+
+| 检查项 | 结果 |
+|---|---|
+| 启动期间新增 conhost | **0** |
+| 启动期间新增浏览器进程 | **0** |
+| ComfyUI 是否正常起来 | 是（日志 15300 字符，AICG3D 53 个节点加载成功） |
+| 最终 argv 是 `pythonw.exe` | 是 |
+| 含 `--disable-auto-launch` | 是 |
+| 不含裸 `--auto-launch` | 是 |
+| 保留 `--windows-standalone-build` / `--port 8188` | 是 |
+
+### 已知边界
+
+- 自动换 `pythonw.exe` 只在 Windows 上做。其他系统没有「控制台子系统」这个概念，无需处理。
+- 换用 `pythonw.exe` 后，进程不再有控制台，`Ctrl+C` 之类的终端交互也没了 —— 这是长驻服务的
+  预期行为，停止服务请用插件顶栏的「关闭」按钮（走 `netstat` + `Stop-Process` 定位端口）。
+
+## 1.2.0 — 2026-12-09
+
+### 功能：四个开关收敛成「内嵌 / 外部启动」两个模式
+
+原先 `controlEmbedded` / `controlBrowser` / `allowPluginLaunch` / `allowLauncherLaunch` 四个
+独立开关，组合起来有 16 种状态，其中大部分没有实际意义，用户也难以判断该开哪几个。
+现在收敛成两个互斥模式：
+
+| 模式 | 含义 |
+|---|---|
+| `embedded`（内嵌模式） | 画布在 DSH 里显示，控制目标默认指向内嵌前端；不允许外部浏览器被自动拉起 |
+| `external`（外部启动模式） | 画布不加载 iframe，控制目标指向浏览器里的 ComfyUI 前端 |
+
+- 新增配置：`canvasMode`、`browserOpenOnRestart`、`browserTarget`（`system` / `custom` / `none`）、
+  `browserCommand`（支持 `{url}` 占位符）。
+- 旧四个键标 `@deprecated` 保留，由 `resolveCanvasMode()` 一次性折算，老 profile 不用手改。
+
+### 功能：控制目标按前端类型收窄
+
+桥接之前是**广播**语义（每个在线前端都执行命令）。现在前端会上报 `framed`（是否跑在
+iframe 里），宿主据此把命令只投给对应那一类。新增轻量端点 `GET /dsh-bridge/clients`
+只回在线前端清单 —— 每次发命令前用它决定投给谁，而不是拿携带整份 workflow 的
+`/dsh-bridge/workflow`（本机实测 269KB）当探针。
+
+### 修复：外部启动模式下不再加载内嵌画布
+
+外部模式下 iframe 不导航、不加载，避免「明明选了外部模式，DSH 里还挂着一个连不上的白框」。
+
+### 版本口径
+
+本次动了桥接（新增 `/dsh-bridge/clients` 端点 + `framed` 上报），桥接版本随之升到 **1.1.0**。
+
 ## 1.1.1 — 2026-12-05
 
 ### 修复：macOS / Linux 上的配置路径会写到没人读的地方
