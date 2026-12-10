@@ -20,3 +20,7 @@ Thumbs.db
 # 本地备份（插件自己写出的 .bak-*，以及人工备份目录）
 *.bak-*
 BACKUP-*/
+__pycache__/
+*.pyc
+*.pyo
+.venv/
