@@ -1,11 +1,11 @@
 {
   "meta": {
     "title": "ComfyUI 画布控制",
-    "description": "在对话或分屏中编辑、运行当前打开的工作流。需在 ComfyUI 端单独安装 ComfyUI-DSH-Canvas 节点包并打开画布。",
+    "description": "需分开安装：DSH 装本插件，ComfyUI 装节点包。商店只安装 DSH 端。请从 GitHub Release 下载节点 ZIP，解压到 ComfyUI/custom_nodes/，重启 ComfyUI 并刷新画布。在「设置 → ComfyUI 画布」填根地址，即可在对话或分屏中编辑、运行工作流。",
     "detail": "docs/INSTALL.zh.md"
   },
   "plugin.name": "ComfyUI 画布控制",
-  "plugin.summary": "在对话里直接操控界面上正在运行的 ComfyUI 画布，并随包提供配套 agent 技能。",
+  "plugin.summary": "需分开安装：DSH 装插件，ComfyUI 的 custom_nodes 目录装节点包。重启并打开画布后，即可在对话中编辑和运行工作流。",
   "section.title": "ComfyUI 画布",
   "field.baseUrl": "ComfyUI 地址",
   "field.port": "端口（可选）",

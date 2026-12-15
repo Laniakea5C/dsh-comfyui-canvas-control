@@ -1,6 +1,13 @@
 # ComfyUI 画布控制 2.0.0 · 安装手册
 
-先装 **ComfyUI 节点包**，再选一种客户端接法。只想通过地址控制画布，装一个 ZIP 即可；想在 DeepSeek Harness（DSH）里分屏操作，再装 DSH 包。两端不会替对方安装或升级。
+**使用 DSH 画布插件，必须分开安装两份。商店只安装 DSH 端，不会自动安装 ComfyUI 节点。**
+
+1. **DSH 端**：在商店安装或更新到 2.0.0。已经装好这一版的，直接做第 2 步。若商店还没更新，可下载 [DSH 插件包（TGZ）](https://github.com/Laniakea5C/dsh-comfyui-canvas-control/releases/download/v2.0.0/dsh-comfyui-canvas-control-2.0.0.tgz)，在插件管理器添加该包，无需解压。
+2. **ComfyUI 端**：退出 ComfyUI。把旧同名节点目录移到 `custom_nodes` 外备份，再把 [节点包（ZIP）](https://github.com/Laniakea5C/dsh-comfyui-canvas-control/releases/download/v2.0.0/ComfyUI-DSH-Canvas-2.0.0.zip) 解压到实际运行的 `ComfyUI/custom_nodes/`。最终路径应为 `ComfyUI/custom_nodes/ComfyUI-DSH-Canvas/__init__.py`，不要多套一层文件夹。重启 ComfyUI，强制刷新并保持画布打开。
+
+**检查连接**：DSH「设置 → ComfyUI 画布」填 `http://127.0.0.1:8188`，按实际端口调整。让助手「列出在线画布，不做修改」，能看到目标页面即连接成功。DSH 已自带 Skill，不必重复安装。
+
+只用 HTTP MCP 地址直连的用户只做第 2 步。请从 [v2.0.0 发布页](https://github.com/Laniakea5C/dsh-comfyui-canvas-control/releases/tag/v2.0.0) 的 **Assets** 选择对应文件；不要把 GitHub 自动生成的 `Source code (zip)` 当成节点包。
 
 | 我想要 | 需要的文件 | 客户端填写什么 |
 |---|---|---|
@@ -67,6 +74,8 @@ Invoke-RestMethod "$base/dsh-bridge/mcp" -Method Post -Headers $headers -Content
 HTTP 版不提供 `comfyui_attach_file` 或 `comfyui_raw_command`。取结果用 `comfyui_get_outputs(promptId)`，将结果中的 `/view?...` 接到 ComfyUI 根地址后访问。它不会把图片自动下载到聊天客户端，也不能读取客户端电脑里的参考图。
 
 ### B. 使用 DSH 原生插件（分屏、画布标签）
+
+已从商店安装 2.0.0 的用户跳到下方第 3 步。手动安装时：
 
 1. 把 TGZ 放到一个**长期保留**的目录，例如 `D:\Plugins\dsh-comfyui-canvas-control-2.0.0.tgz`。不用解压，不要放进 ComfyUI。DSH 本地依赖可能记录来源，卸载之前不要移动或删除该文件。
 2. 在目标 DSH 配置的插件管理器里，选择添加插件包/从来源安装，输入 **TGZ 的绝对路径**。也可直接让 DSH 的插件管理工具安装该路径；核对包名、版本、权限及应用结果。无需手改配置文件或在 profile 里执行 `pnpm add`。如果显示已安装旧版而非升级，请先保存设置，按管理器提示更新或移除旧包再添加。若提示需要重启，再重启 DSH。

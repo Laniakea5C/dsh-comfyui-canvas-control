@@ -1,7 +1,7 @@
 {
   "name": "dsh-comfyui-canvas-control",
   "version": "2.0.0",
-  "description": "Control a live ComfyUI canvas from DSH or MCP stdio. Includes a split view and an agent skill. Install the separate ComfyUI-DSH-Canvas node on the ComfyUI server.",
+  "description": "DSH users need two installs: the DSH plugin and the node ZIP in ComfyUI/custom_nodes/. Edit and run live workflows in split view, or use the node alone for direct HTTP MCP.",
   "keywords": [
     "dsh",
     "dsh-plugin",

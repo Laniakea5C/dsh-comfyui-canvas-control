@@ -1,6 +1,13 @@
 # ComfyUI 画布控制 · 2.0.0
 
-**[按步骤安装](docs/INSTALL.zh.md)** · [安全说明](SECURITY.md) · [版本记录](CHANGELOG.md) · [English](README.md)
+**在 DSH 里使用，需要分开安装两份：DSH 装插件，ComfyUI 装节点。** 商店的「安装」按钮只装 DSH 这一份。
+
+1. **DSH 端**：在商店安装或更新到 2.0.0。若商店仍显示旧版，在插件管理器中添加 [DSH 插件包（TGZ）](https://github.com/Laniakea5C/dsh-comfyui-canvas-control/releases/download/v2.0.0/dsh-comfyui-canvas-control-2.0.0.tgz)，不用解压。
+2. **ComfyUI 端**：退出 ComfyUI，把 [节点包（ZIP）](https://github.com/Laniakea5C/dsh-comfyui-canvas-control/releases/download/v2.0.0/ComfyUI-DSH-Canvas-2.0.0.zip) 解压到正在使用的 `ComfyUI/custom_nodes/`，确认文件位于 `ComfyUI/custom_nodes/ComfyUI-DSH-Canvas/__init__.py`。重启 ComfyUI，刷新并保持画布打开。
+
+在 DSH「设置 → ComfyUI 画布」填根地址 `http://127.0.0.1:8188`，端口按实际修改。**只用 HTTP MCP 直连的用户只需第 2 步。**
+
+[完整安装与升级说明](https://github.com/Laniakea5C/dsh-comfyui-canvas-control/blob/v2.0.0/docs/INSTALL.zh.md) · [全部下载](https://github.com/Laniakea5C/dsh-comfyui-canvas-control/releases/tag/v2.0.0) · [安全说明](SECURITY.md) · [版本记录](CHANGELOG.md) · [English](README.md)
 
 让助手操作你眼前打开的 ComfyUI 工作流：查看节点和参数、连线、改标题、整理布局、切换标签、运行与批量扫参、保存和取回结果。DSH 里的画布标签与分屏共用一个页面。
 

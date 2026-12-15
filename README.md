@@ -1,6 +1,15 @@
 # ComfyUI Canvas Control · 2.0.0
 
-[中文介绍](README.zh.md) · [安装手册 / installation guide](docs/INSTALL.zh.md) · [Security](SECURITY.md) · [Changes](CHANGELOG.md)
+**在 DSH 里使用需分开安装：DSH 装插件，ComfyUI 的 `custom_nodes` 目录装节点。** [中文安装说明](https://github.com/Laniakea5C/dsh-comfyui-canvas-control/blob/v2.0.0/docs/INSTALL.zh.md)
+
+**DSH users need two separate installs.** The store installs only the DSH plugin.
+
+1. **DSH:** Install version 2.0.0 from the store, or add the [DSH plugin (TGZ)](https://github.com/Laniakea5C/dsh-comfyui-canvas-control/releases/download/v2.0.0/dsh-comfyui-canvas-control-2.0.0.tgz) in Plugin Manager without unpacking it.
+2. **ComfyUI:** Stop ComfyUI, extract the [node package (ZIP)](https://github.com/Laniakea5C/dsh-comfyui-canvas-control/releases/download/v2.0.0/ComfyUI-DSH-Canvas-2.0.0.zip) into `ComfyUI/custom_nodes/`, then restart ComfyUI and refresh the canvas. Keep the page open.
+
+Set the DSH plugin's base URL to `http://127.0.0.1:8188` or your actual local port. For direct HTTP MCP, only step 2 is needed.
+
+[中文介绍](README.zh.md) · [Release downloads](https://github.com/Laniakea5C/dsh-comfyui-canvas-control/releases/tag/v2.0.0) · [Security](SECURITY.md) · [Changes](CHANGELOG.md)
 
 Work with the graph you actually have open in ComfyUI. Read a workflow, wire nodes, edit widgets, arrange groups, run a sweep, save the graph and collect results. The DSH view and split panel share a single canvas.
 

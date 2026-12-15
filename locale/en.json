@@ -1,10 +1,10 @@
 {
   "meta": {
     "title": "ComfyUI canvas control",
-    "description": "Edit and run the open workflow from chat or a split view. Install the separate ComfyUI-DSH-Canvas node and keep the canvas open."
+    "description": "Two installs required: the plugin in DSH and the node in ComfyUI. The store installs only the DSH plugin. Extract the node ZIP from GitHub Releases into ComfyUI/custom_nodes/, restart ComfyUI and refresh the canvas. Set the base URL in ComfyUI canvas settings to edit and run workflows from chat or split view."
   },
   "plugin.name": "ComfyUI Canvas Control",
-  "plugin.summary": "Operate the live ComfyUI canvas from the conversation, and ship the matching agent skill.",
+  "plugin.summary": "Install the DSH plugin and the separate node in ComfyUI/custom_nodes/. Restart ComfyUI and open the canvas to edit and run workflows from chat.",
   "section.title": "ComfyUI Canvas Control",
   "field.baseUrl": "ComfyUI URL",
   "field.port": "Port (optional)",
