@@ -1,7 +1,7 @@
 {
   "name": "dsh-comfyui-canvas-control",
-  "version": "1.2.1",
-  "description": "Drive the ComfyUI canvas the user actually has open — the real LiteGraph editor, not the /prompt API: read and edit the live graph, add and wire nodes, tune parameters, rename, tidy the layout, open and close workflow tabs, run batches, pull outputs back. 41 DSH tools, a 36-tool MCP server, a bundled agent skill.",
+  "version": "2.0.0",
+  "description": "Control a live ComfyUI canvas from DSH or MCP stdio. Includes a split view and an agent skill. Install the separate ComfyUI-DSH-Canvas node on the ComfyUI server.",
   "keywords": [
     "dsh",
     "dsh-plugin",
@@ -24,19 +24,23 @@
     "./package.json": "./package.json",
     "./cordis.patch.yml": "./cordis.patch.yml",
     "./icon": "./icon.svg",
+    "./locale/*.json": "./locale/*.json",
     "./skill": "./skill/comfyui-canvas-control/SKILL.md",
     "./skill/*": "./skill/*"
   },
   "files": [
     "lib",
-    "comfyui-bridge",
     "skill",
-    "mcp",
+    "mcp/server.mjs",
+    "mcp/README.md",
     "bin",
     "cordis.patch.yml",
     "icon.svg",
     "locale",
-    "docs",
+    "docs/INSTALL.zh.md",
+    "!docs/README.md",
+    "!docs/CHANGELOG.md",
+    "SECURITY.md",
     "README.md",
     "README.zh.md",
     "CHANGELOG.md",
@@ -53,23 +57,29 @@
     "!**/*.rej"
   ],
   "engines": {
-    "node": "^22.19.0 || >=24.0.0"
+    "node": "^22.19.0 || >=24.0.0",
+    "dsh": "^0.3.0-rc.2"
   },
   "peerDependencies": {
-    "@deepseek-ai/dsh-tools": ">=0.1.1-rc.2",
-    "@deepseek-ai/dsh-settings": ">=0.1.1-rc.2",
+    "@deepseek-ai/dsh-tools": "^0.3.0-rc.2",
+    "@deepseek-ai/dsh-settings": "^0.3.0-rc.2",
     "@deepseek-ai/schemastery": ">=3.18.0"
   },
   "peerDependenciesMeta": {
+    "@deepseek-ai/dsh-tools": { "optional": true },
+    "@deepseek-ai/schemastery": { "optional": true },
     "@deepseek-ai/dsh-settings": {
       "optional": true
     }
   },
   "scripts": {
-    "check": "node --check lib/index.js && node --check lib/client.js && node --check lib/utils.js && node --check lib/skill-sync.js && node --check comfyui-bridge/ComfyUI-DSH-Canvas/entry/bridge.js && node --check bin/cli.mjs && node --check mcp/server.mjs && node --check mcp/selftest.mjs && node --check bin/paths.mjs",
-    "test": "node test/verify-single-frame.mjs && node test/verify-module-dom.mjs && node test/verify-skill-sync.mjs && node test/verify-skill-coverage.mjs && node mcp/selftest.mjs && node test/verify-platform-paths.mjs"
+    "check": "node --check lib/index.js && node --check lib/bridge-client.js && node --check lib/client.js && node --check lib/utils.js && node --check lib/skill-sync.js && node --check comfyui-bridge/ComfyUI-DSH-Canvas/entry/bridge.js && node --check bin/cli.mjs && node --check mcp/server.mjs && node --check mcp/selftest.mjs && node --check bin/paths.mjs",
+    "test": "node test/verify-single-frame.mjs && node test/verify-module-dom.mjs && node test/verify-skill-sync.mjs && node test/verify-skill-coverage.mjs && node mcp/selftest.mjs && node test/verify-platform-paths.mjs && node test/verify-host.mjs && node test/verify-frontend.mjs && node test/verify-cli.mjs && node scripts/http-tools.mjs --check",
+    "test:http": "python -B test/test_http_mcp.py",
+    "release:local": "python -B scripts/release.py"
   },
   "dsh": {
+    "manifestVersion": 1,
     "client": {
       "platform": "web",
       "inject": [

@@ -4,8 +4,35 @@
 桥接节点 `__version__` 三处保持一致。
 
 上游 `dsh-comfyui-canvas` 到 0.1.14 的历史见
-[`docs/history/PLAN-v0.1.6.md`](docs/history/PLAN-v0.1.6.md) 与上游仓库；本文件从
+源码仓库的 `docs/history/PLAN-v0.1.6.md` 与上游仓库；本文件从
 独立发行版 1.0.0 起算。
+
+## 2.0.0 — 2026-12-15 · 双端独立安装
+
+两端分开分发，各装各的：DSH 侧 npm 包保留原生工具、单实例画布、CLI、stdio MCP 与随包技能；
+ComfyUI 侧独立节点 ZIP 提供前端脚本与原生 HTTP MCP；技能另出独立 ZIP。详见[安装、迁移与回退](docs/INSTALL.zh.md)。
+
+### 变更
+
+- **节点侧原生 HTTP MCP**：`POST /dsh-bridge/mcp` 暴露 34 个画布工具（由 stdio 工具表生成），
+  另提供 `GET /dsh-bridge/info` 报告版本、协议 2 与在线页面。不另起端口、不需要 Node。
+  当前仅接受本机回环来源；配置令牌后校验 Bearer 令牌。
+- **页面定点**：单页面在线时自动选中；多页面在线时写操作必须显式传 `targetClientId`，不再广播。
+- **宿主侧诊断收窄**：`comfyui_config` / `comfyui_setup_bridge` 区分 2.0 信息、旧桥、缺桥、
+  鉴权失败与无前端。`comfyui_setup_bridge` 保留兼容名但只读，不再复制节点或重启 ComfyUI。
+- **CLI `install` 退役**：只输出迁移到独立节点包的说明，不写文件、不复制节点。
+- **技能注册方式**：插件加载时以内存技能注册，不再自动写用户技能目录；CLI `skill` 是显式导出路径。
+- **stdio MCP 版本兼容**：保留旧 `initialize`，同时支持 `server/discover` 与每请求 `_meta` 声明版本；
+  工具数 36，与 HTTP 通道的差异在技能矩阵中标注。
+
+### 验证
+
+- `npm test`：Node 侧机制、DOM、技能同步/覆盖、CLI、前端、宿主与 `tools.json` 一致性断言全绿。
+- `npm run test:http`：节点侧 HTTP 协议测试通过（含单页面自动选中、多页面必须定点、
+  错误来源与令牌拒绝、无前端报错）。
+- ComfyUI 0.49.0 与前端 1.61.21、1.62.2 在隔离目录完成画布编辑、保存重开和 CPU 测试图输出；MCP Python SDK 2.3.0 识别两种服务。未安装到用户 DSH，未跑大模型或逐个验证第三方客户端。
+
+开发者文档入口为源码仓库的 `docs/README.md`。
 
 ## 1.2.1 — 2026-12-11
 

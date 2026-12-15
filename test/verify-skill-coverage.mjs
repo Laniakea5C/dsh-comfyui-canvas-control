@@ -8,11 +8,15 @@
  *   A. 从 lib/index.js 提出真实注册的工具名，逐项核对技能是否记载
  *   B. 核对技能内部不自相矛盾（改名后到底该用哪个保存工具）
  *   C. 核对安装位技能与包内母版逐字节一致（同步是真的，不是「看着像」）
+ *   D. frontmatter 里 AI 判断何时加载的字段
+ *   E. 2.0 三条接入路径（原生 / stdio / HTTP）与工具数差异
+ *   F. 单机旧假设已清除（安装、路径、技能落盘、工具名）
+ *   G. 多页面目标选择与产物返回口径
+ *   H. 包内母版与工作区技能副本逐字节一致（不依赖任何安装位）
  *
- * 安装位不存在时 C 段自动跳过 —— 在未安装的环境里也能跑 A、B 两段。
+ * 安装位不存在时 C 段自动跳过 —— 未安装的环境里 A/B/D/E/F/G/H 全部照跑。
  */
 import fs from "node:fs";
-import os from "node:os";
 import path from "node:path";
 import { createHash } from "node:crypto";
 import { fileURLToPath } from "node:url";
@@ -21,7 +25,8 @@ const HERE = path.dirname(fileURLToPath(import.meta.url));
 const PKG = path.resolve(HERE, "..");
 const SKILL_NAME = "comfyui-canvas-control";
 const SRC_DIR = path.join(PKG, "skill", SKILL_NAME);
-const INSTALLED_DIR = path.join(os.homedir(), ".dsh", "skills", SKILL_NAME);
+const INSTALLED_DIR = process.env.CANVAS_VERIFY_SKILL_DIR;
+const WORKSPACE_DIR = path.resolve(PKG, "..", "..", "skills", SKILL_NAME);
 
 let pass = 0;
 let fail = 0;
@@ -35,8 +40,13 @@ function ok(name, cond, extra) {
   }
 }
 
-const readText = (p) => fs.readFileSync(p, "utf8");
+const readText = (p) => fs.readFileSync(p, "utf8").replaceAll('\r\n', '\n');
 const sha = (p) => createHash("sha256").update(fs.readFileSync(p)).digest("hex");
+const walkRel = (dir, base = dir) =>
+  fs.readdirSync(dir, { withFileTypes: true }).flatMap((e) => {
+    const p = path.join(dir, e.name);
+    return e.isDirectory() ? walkRel(p, base) : [path.relative(base, p).replace(/\\/g, "/")];
+  });
 
 // ══════════════════════════════════════════════════════════════════
 console.log("=== A. 工具注册 ↔ 技能记载 ===");
@@ -96,15 +106,10 @@ ok("常见坑指向快照重存", skill.includes("改完用 `comfyui_save_workfl
 
 // ══════════════════════════════════════════════════════════════════
 console.log("\n=== C. 安装位 == 包内母版 ===");
-if (!fs.existsSync(INSTALLED_DIR)) {
-  console.log(`  SKIP  安装位不存在（${INSTALLED_DIR}），跳过同步一致性检查`);
+if (!INSTALLED_DIR) {
+  console.log('  SKIP  未指定技能比对目录，默认不访问用户安装位');
 } else {
-  const walk = (dir, base = dir) =>
-    fs.readdirSync(dir, { withFileTypes: true }).flatMap((e) => {
-      const p = path.join(dir, e.name);
-      return e.isDirectory() ? walk(p, base) : [path.relative(base, p).replace(/\\/g, "/")];
-    });
-  const rels = walk(SRC_DIR).sort();
+  const rels = walkRel(SRC_DIR).sort();
   ok("母版文件数 = 5", rels.length === 5, rels.join(", "));
   for (const rel of rels) {
     const a = path.join(SRC_DIR, rel.replace(/\//g, path.sep));
@@ -113,7 +118,7 @@ if (!fs.existsSync(INSTALLED_DIR)) {
        fs.existsSync(b) ? `${sha(a).slice(0, 8)} vs ${sha(b).slice(0, 8)}` : "缺失");
   }
   const ver = (t) => (t.match(/^version:\s*(\S+)/m) || [])[1];
-  ok("版本一致", ver(skill) === ver(readText(path.join(INSTALLED_DIR, "SKILL.md"))) && ver(skill) === "1.0.0",
+  ok("版本一致", ver(skill) === ver(readText(path.join(INSTALLED_DIR, "SKILL.md"))) && ver(skill) === "2.0.0",
      `${ver(skill)} vs ${ver(readText(path.join(INSTALLED_DIR, "SKILL.md")))}`);
 }
 
@@ -128,7 +133,77 @@ if (fm) {
   }
   ok("name 与目录名一致", /^name:\s*comfyui-canvas-control\s*$/m.test(head));
   ok("description 提到本包新名", head.includes("dsh-comfyui-canvas-control"));
-  ok("description 提到工具数量", head.includes("41"));
+  ok("description 提到三条路径的工具数", ["41", "36", "34"].every((n) => head.includes(n)), head.slice(0, 260));
+}
+
+// ══════════════════════════════════════════════════════════════════
+console.log("\n=== E. 三条接入路径（2.0 双端独立）===");
+ok("SKILL.md 给出节点端 HTTP MCP 地址", skill.includes("http://127.0.0.1:8188/dsh-bridge/mcp"));
+ok("SKILL.md 给出诊断端点 GET /dsh-bridge/info", skill.includes("GET /dsh-bridge/info"));
+ok("诊断端点写明 protocol: 2", skill.includes("protocol: 2"));
+ok("诊断端点写明 mcpPath", skill.includes("mcpPath"));
+ok("SKILL.md 写明 stdio 36 个工具", /stdio[^\n]*36/.test(skill), "缺 stdio 36");
+ok("SKILL.md 写明 HTTP 34 个工具", /34[^\n]*(工具|个)/.test(skill), "缺 HTTP 34");
+ok("SKILL.md 写明 HTTP 少了 attach_file 与 raw_command",
+   skill.includes("attach_file") && skill.includes("raw_command") && /不含[^\n]*attach_file|去掉[^\n]*attach_file|少了[^\n]*attach_file/.test(skill));
+ok("SKILL.md 写明客户端按实际前缀发现，不硬编码",
+   skill.includes("前缀") && /实际前缀|配置的前缀|baseUrl/.test(skill));
+ok("tool-matrix.md 标题是 41 个工具（不是旧的 37）",
+   /41 个工具/.test(matrix) && !/37 个工具/.test(matrix));
+
+// ══════════════════════════════════════════════════════════════════
+console.log("\n=== F. 单机旧假设已清除 ===");
+const allText = walkRel(SRC_DIR)
+  .map((rel) => readText(path.join(SRC_DIR, rel.replace(/\//g, path.sep))))
+  .join("\n");
+const FORBIDDEN = [
+  ["comfyui_status（准确名是 comfyui_config）", "comfyui_status"],
+  ["G:\\aigc\\output 单机路径", "G:\\aigc\\output"],
+  ["NTFS Junction 单机假设", "NTFS Junction"],
+  ["runs.json 本地台账假设", "runs.json"],
+];
+for (const [label, needle] of FORBIDDEN) {
+  ok(`技能里没有旧假设：${label}`, !allText.includes(needle));
+}
+ok("comfyui_config / setup_bridge 明确为只读体检、不复制不重启",
+   /comfyui_config[^\n]*comfyui_setup_bridge[^\n]*只读体检/.test(skill) &&
+   /不复制|绝不复制/.test(skill) && /不重启|绝不重启/.test(skill));
+ok("写明 2.0 随包技能走 DSH 原生 provider", skill.includes("原生 provider") || skill.includes("原生技能"));
+ok("写明不默认写 ~/.dsh/skills", /不默认写[^\n]*~\/\.dsh\/skills/.test(skill));
+ok("写明 2.0.0 桥接版本", skill.includes("2.0.0"));
+ok("comfyui_config 用 hasLaunchCommand，不回显启动命令",
+   allText.includes("hasLaunchCommand") && /不回显|不再回显/.test(allText));
+ok("comfyui_reload 只重启本插件子进程、不按端口杀进程",
+   /子进程/.test(allText) && /不按端口|不再按端口/.test(allText) && /原启动器|原启动命令/.test(allText));
+
+// ══════════════════════════════════════════════════════════════════
+console.log("\n=== G. 多页面目标选择与产物口径 ===");
+for (const key of ["clientId", "kind", "activePath", "tabs"]) {
+  ok(`SKILL.md 用 ${key} 识别目标页面`, skill.includes(key));
+}
+ok("写明目标不确定时先问用户，不许猜/重试",
+   /目标|页面[^\n]*(不明|多个|不确定)/.test(skill) && /先问|询问用户/.test(skill) && /不要重试|不许重试|不要猜/.test(skill));
+ok("写明 run / batch_run 等非幂等操作要 targetClientId",
+   /run\s*\/\s*batch_run/.test(skill) && skill.includes("targetClientId"));
+ok("写明 HTTP get_outputs 返回 /view 相对链接、不是本地下载",
+   skill.includes("/view") && /相对链接|相对路径/.test(skill) && /不是本地下载|不落本地/.test(skill));
+
+// ══════════════════════════════════════════════════════════════════
+console.log("\n=== H. 包内母版 == 工作区技能副本（不依赖安装位）===");
+if (!fs.existsSync(WORKSPACE_DIR)) console.log('  SKIP  独立仓库检出，没有工作区技能副本；发行脚本将检查解包副本');
+if (fs.existsSync(WORKSPACE_DIR)) {
+  const a = walkRel(SRC_DIR).sort();
+  const b = walkRel(WORKSPACE_DIR).sort();
+  ok("两边文件树一致", a.join("\n") === b.join("\n"), `${a.length} vs ${b.length}`);
+  ok("母版文件数 = 5", a.length === 5, a.join(", "));
+  for (const rel of a) {
+    const src = path.join(SRC_DIR, rel.replace(/\//g, path.sep));
+    const dst = path.join(WORKSPACE_DIR, rel.replace(/\//g, path.sep));
+    ok(`工作区副本 ${rel} 逐字节一致`, fs.existsSync(dst) && sha(src) === sha(dst),
+       fs.existsSync(dst) ? `${sha(src).slice(0, 8)} vs ${sha(dst).slice(0, 8)}` : "缺失");
+  }
+  const wSkill = readText(path.join(WORKSPACE_DIR, "SKILL.md"));
+  ok("工作区副本版本 2.0.0", /^version:\s*2\.0\.0\s*$/m.test(wSkill));
 }
 
 console.log(`\n结果: ${pass} PASS / ${fail} FAIL`);

@@ -274,6 +274,13 @@ const INIT_PARAMS = {
   clientInfo: { name: 'comfyui-mcp-selftest', version: '0.0.0' },
 }
 
+/** 2026-07-28 现代请求的 _meta（无 initialize 握手）。 */
+const MODERN_META = {
+  'io.modelcontextprotocol/protocolVersion': '2026-07-28',
+  'io.modelcontextprotocol/clientCapabilities': {},
+  'io.modelcontextprotocol/clientInfo': { name: 'comfyui-mcp-selftest', version: '0.0.0' },
+}
+
 async function createHarness(envOverrides = {}) {
   const fake = createFakeComfy()
   const port = await fake.start()
@@ -310,12 +317,68 @@ test('initialize 协商协议并报告 serverInfo', async (h) => {
 
 test('initialize 对未知协议版本回落到最新已知版本', async (h) => {
   const result = await h.client.request('initialize', { ...INIT_PARAMS, protocolVersion: '1999-01-01' })
-  assert.equal(result.protocolVersion, '2025-06-18')
+  assert.equal(result.protocolVersion, '2026-07-28')
 })
 
-test('ping 返回空结果对象', async (h) => {
+test('initialize 接受 2025-11-25（旧版握手向后兼容）', async (h) => {
+  const result = await h.client.request('initialize', { ...INIT_PARAMS, protocolVersion: '2025-11-25' })
+  assert.equal(result.protocolVersion, '2025-11-25')
+  assert.equal(result.serverInfo.name, 'comfyui-canvas')
+})
+
+test('server/discover 返回 2026-07-28 发现结果（版本/能力/身份/缓存元信息）', async (h) => {
+  const result = await h.client.request('server/discover', {})
+  assert.equal(result.resultType, 'complete')
+  assert.ok(result.supportedVersions.includes('2026-07-28'))
+  assert.ok(result.supportedVersions.includes('2025-11-25'))
+  assert.ok(result.capabilities?.tools)
+  assert.equal(result._meta?.['io.modelcontextprotocol/serverInfo']?.name, 'comfyui-canvas')
+  assert.equal(typeof result.instructions, 'string')
+  assert.equal(typeof result.ttlMs, 'number')
+  assert.ok(['public', 'private'].includes(result.cacheScope))
+})
+
+test('现代请求带 _meta 时无需 initialize，tools/list 带 resultType 与 serverInfo', async (h) => {
+  const child = spawnMcp({
+    COMFYUI_BASE_URL: `http://127.0.0.1:${h.port}`,
+    COMFYUI_DOWNLOAD_DIR: DOWNLOAD_DIR,
+  })
+  try {
+    const result = await child.request('tools/list', { _meta: MODERN_META })
+    assert.equal(result.tools.length, 36)
+    assert.equal(result.ttlMs, 0)
+    assert.equal(result.cacheScope, 'private')
+    assert.equal(result.resultType, 'complete')
+    assert.equal(result._meta?.['io.modelcontextprotocol/serverInfo']?.name, 'comfyui-canvas')
+  } finally {
+    child.kill()
+  }
+})
+
+test('不支持的协议版本返回 -32022 并列出 supported/requested', async (h) => {
+  const child = spawnMcp({
+    COMFYUI_BASE_URL: `http://127.0.0.1:${h.port}`,
+    COMFYUI_DOWNLOAD_DIR: DOWNLOAD_DIR,
+  })
+  try {
+    await assert.rejects(
+      () => child.request('tools/list', { _meta: { ...MODERN_META, 'io.modelcontextprotocol/protocolVersion': '1900-01-01' } }),
+      (error) => {
+        assert.equal(error.code, -32022)
+        return true
+      },
+    )
+  } finally {
+    child.kill()
+  }
+})
+
+test('ping 返回带结果元信息的空结果', async (h) => {
   const result = await h.client.request('ping', {})
-  assert.deepEqual(result, {})
+  // 2026-07-28 起所有结果都带 resultType/serverInfo；旧客户端会忽略这些额外字段。
+  assert.equal(result.resultType, 'complete')
+  assert.equal(result._meta?.['io.modelcontextprotocol/serverInfo']?.name, 'comfyui-canvas')
+  assert.equal(Object.keys(result).filter((k) => !['resultType', '_meta'].includes(k)).length, 0)
 })
 
 test('notifications/initialized 不回包', async (h) => {
@@ -324,8 +387,9 @@ test('notifications/initialized 不回包', async (h) => {
   h.client.notify('notifications/cancelled', { requestId: 999 })
   await new Promise((resolve) => setTimeout(resolve, 150))
   assert.equal(h.client.unexpected.length, before, '通知不该有任何回包')
-  // 管道还活着：随后的 ping 正常
-  assert.deepEqual(await h.client.request('ping', {}), {})
+  // 管道还活着：随后的 ping 正常（只核非空对象，resultType 在单独用例里验）
+  const ping = await h.client.request('ping', {})
+  assert.equal(ping.resultType, 'complete')
 })
 
 test('tools/list 返回 36 个工具且命名/形状统一', async (h) => {

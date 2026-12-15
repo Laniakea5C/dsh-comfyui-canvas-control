@@ -1,31 +1,59 @@
 ---
 name: comfyui-canvas-control
-version: 1.0.0
-description: 用 dsh-comfyui-canvas-control 插件的 41 个工具完整操控**界面上正在运行的** ComfyUI 画布——不是后台 API，是用户眼前那张图。读/改/跑工作流、传参考图、批量扫参、整理画布布局、开关工作流标签、给节点和工作流规范命名、按文件夹体系化归类保存、把成品图和视频呈现给用户。当用户说「在 ComfyUI 里出图/出视频」「改一下我现在开的这个工作流」「把节点排整齐」「打开那个工作流」「这几张参数跑一遍」「生成好了给我看看」「把这个工作流存到某个文件夹」时使用。
+version: 2.0.0
+description: 用 dsh-comfyui-canvas-control 2.0 操控**界面上正在运行的** ComfyUI 画布——不是后台 API，是用户眼前那张图。三条接入路径任选其一：DSH 原生插件 41 个工具（随包技能走 DSH 原生 provider，不默认写 ~/.dsh/skills）、独立 stdio MCP 36 个工具、ComfyUI 节点自带 HTTP MCP（http://127.0.0.1:8188/dsh-bridge/mcp，34 项）。读/改/跑工作流、传参考图、批量扫参、整理画布布局、开关工作流标签、规范命名与归类保存、取回产物。当用户说「在 ComfyUI 里出图/出视频」「改一下我现在开的这个工作流」「把节点排整齐」「打开那个工作流」「这几张参数跑一遍」「生成好了给我看看」「把这个工作流存到某个文件夹」时使用。
 ---
 
 # 操控界面上的 ComfyUI
 
 ## 这是什么通道，为什么重要
 
-本机有两条 ComfyUI 通道，**职责完全不同，不要混用**：
+有两条 ComfyUI 通道，**职责完全不同，不要混用**：
 
 | 通道 | 能做什么 | 不能做什么 |
 |---|---|---|
 | 后台 API（`/prompt`、`comfyui-mcp`） | 提交任务、拿输出 | **看不到用户眼前那张图** |
-| **本技能（`/dsh-bridge` 桥）** | 读写用户的活画布、增删节点、改连线、切标签 | 需要页面开着 |
+| **本技能（`/dsh-bridge` 桥，2.0.0）** | 读写用户的活画布、增删节点、改连线、切标签 | 需要页面开着；HTTP 不读调用者本地路径、不执行任意命令、不下载本机文件 |
 
 用户说「你改一下我开的这个工作流」「照我现在画布上的样子跑」——只有本技能能做到。**优先走这条通道**，除非用户明确要求不碰界面。
 
+## 三条接入路径，选一条（别同时配两条）
+
+2.0 把两端**分开安装**：DSH 和 ComfyUI 互不替对方装东西。
+
+| 路径 | 工具 | 技能怎么来 | 什么时候用 |
+|---|---|---|---|
+| **A. DSH 原生插件** | 41 个 `comfyui_*` | 随包技能通过 **DSH 原生 provider** 注册，**不默认写 `~/.dsh/skills`** | 已在 DSH 里、要标签栏画布入口/侧边分屏 |
+| **B. 独立 stdio MCP** | 36 个（`mcp/server.mjs`） | 用本技能文档 | 其他 agent 客户端配 `command: node` + `server.mjs` |
+| **C. ComfyUI 节点 HTTP MCP** | 34 项 | 用本技能文档 | 客户端支持 Streamable HTTP 直连，且**客户端自己有权访问 ComfyUI 端口** |
+
+**路径 C 的端点**：`POST http://127.0.0.1:8188/dsh-bridge/mcp`（JSON-RPC 2.0）。**地址前缀按客户端实际配置发现**——不要硬编码 8188 或把路径硬塞给客户端；端口/路径前缀以该客户端 MCP 设置里配的 ComfyUI 地址为准。
+
+先做**只读体检**：
+
+```
+GET http://127.0.0.1:8188/dsh-bridge/info
+→ { version, protocol: 2, clients, mcpPath }
+```
+
+`protocol: 2` 表示这是 2.0 节点端点；`mcpPath` 是客户端真正该用的 MCP 路径（按实际前缀拼出完整 URL）。`clients` 为空 = 没有页面开着，后面所有画布操作都会失败。**绝不为"没连上"就自动安装/复制桥接或重启 ComfyUI。**
+
+**三端差异要记牢**：
+- 34 项 HTTP **不含** `comfyui_attach_file`（不读调用者本地路径）与 `comfyui_raw_command`。上传只在 DSH 和 stdio 提供，原生命令透传仅 stdio 提供。节点端只接受本机回环；云端机器的 localhost 不是用户电脑。
+- HTTP 的 `comfyui_get_outputs` 只返回 ComfyUI 的 **`/view` 相对链接**（如 `/view?filename=…`），**不是本地下载**；要用就得由调用方按自己的地址前缀拼接后自行获取。原生/stdio 的 `get_outputs` 才会下载副本到本地。
+- DSH 专属的 `comfyui_config` / `comfyui_setup_bridge` 在 2.0 **只做只读体检与迁移提示**：**绝不复制桥接文件、绝不重启 ComfyUI**。要装节点就让用户按 ComfyUI ZIP 的说明手动放进 `custom_nodes/`。`comfyui_config` 只报 `hasLaunchCommand`，**不回显启动命令**；启动时发现由本插件拉起的子进程时才由它管理，外部启动的 ComfyUI 一律用原启动器重启。
+
 ## 铁律（违反就会白干或丢数据）
 
-1. **先找成品，别手搭。** 做任何生成任务前先 `comfyui_list_workflows` 搜现成工作流（本机库实测 **4494** 个工作流，搜「文生视频」命中 212 个）。手搭节点图既慢又容易漏接必需输入（比如 cfg=1 时 KSampler 的 negative 仍要连线）。只有确认库里没有对应成品才自建。
+1. **先找成品，别手搭。** 做生成任务前先 `comfyui_list_workflows` 搜现成工作流，按当前库的实际结果选择。手搭节点图容易漏接必需输入（比如 cfg=1 时 KSampler 的 negative 仍要连线）。只有确认库里没有对应成品才自建。
 
-   搜索技巧：`query` 是**路径子串**匹配，所以按目录名搜比按功能词搜更准——`00-★ 马上能用` / `01-★` 里是可跑的，`00-云端API（本机不可跑）` 这类目录名直接告诉你别碰。
+   `query` 是**路径子串**匹配，优先搜现有目录名或功能词。目录名不是可运行性的证明，运行前先核对依赖、素材和可能产生费用的云端节点。
 
 2. **改完必须保存。** `comfyui_set_param` / `add_node` / `connect` 只改**内存里的画布**，不落盘。任务收尾时调 `comfyui_save_workflow`，否则用户下次打开还是旧样子——这是最容易漏的一步。
 
    **但别乱存**：用户原本开着的工作流，如果只是被他"看了看"没要求改，就不要 `save_workflow`——那会把他的临时状态写进文件。判断标准是**这次有没有真的改过参数/节点/连线**；改过才存。
+
+   **改了节点标题必须用 `comfyui_save_workflow_snapshot`**（走 `graph.serialize()` + 后端直写，标题真落盘），普通 `save_workflow` 会把标题退回旧值；详见铁律 9。
 
 3. **用完关掉不用的标签。** 每个标签都占内存和一次模型上下文。任务结束把这次**为完成任务而开的**标签用 `comfyui_close_workflow` 关掉。
 
@@ -48,11 +76,12 @@ description: 用 dsh-comfyui-canvas-control 插件的 41 个工具完整操控**
 
 6. **判据看画布真值，不看命令回执。** 命令返回 `ok:true` 只代表投递成功。要确认改动生效，用 `comfyui_read_workflow` 或 `comfyui_inspect_canvas` 回读。
 
-7. **改完立刻回读会读到旧值——那是时序，不是失败。** 桥接的上报有防抖（`scheduleReport`），`read_workflow` 返回的是**后端缓存的上报快照**。刚 `set_param` 完马上读，很可能拿到改动前的值。
+   **多页面时先定目标，别把命令投给看不见的页面。** `comfyui_clients` / `GET /dsh-bridge/info` 的每个前端带 `clientId`、`kind`（embedded=DSH 内嵌 / external=外部页面）、`activePath`、`tabs`。据此判断哪个是用户正在看的：
+   - 只有 1 个页面 → 直接操作
+   - 多个页面且 `kind`/`activePath`/`tabs` 能明确指向用户说的那张 → 所有画布读写使用同一 `targetClientId`。它选中页面，不会自动切换工作流；必要时先 `comfyui_activate_workflow`。页面刷新后重新查 ID。
+   - **目标仍不明确 → 先问用户，不要猜、不要广播、不要重试**。尤其 `run`/`batch_run`/保存/读图这类非幂等操作：HTTP 端点在多前端时会直接拒绝无目标的 run/batch_run，广播会让你改错页。
 
-   **实测证据**：设 `noise_seed=888888` 后立刻读 → 报 `20261113`（旧值）；等几秒再读 → `888888`（新值）。同一时刻直接查前端内存 `node.widgets[0].value` 也是 `888888`。
-
-   ⇒ 判断改动是否生效，**至少等一个防抖周期**（约 2-3 秒）再读；或换个判据（看 `comfyui_run` 实际提交的参数）。**不要因为读到旧值就重复 set 或宣布失败。**
+7. **读回验证，超时不重发写命令。** 2.0 读取前请求目标页面立即上报。若刷新超时、快照被标记为过期或页面已切换，先复查 `clientId`、`activePath` 和队列。不要因为读到旧值就重复 set、入队或保存。
 
 8. **新建工作流必须有意识地归类，别制造根目录垃圾堆。** 这是硬要求，不是建议。
    `comfyui_new_canvas` 只会在根目录产生 `Unsaved Workflow (N).json`，用完不归类就是灾难。
@@ -82,15 +111,15 @@ description: 用 dsh-comfyui-canvas-control 插件的 41 个工具完整操控**
 3. comfyui_read_workflow   读节点，找出要改的 nodeId 与 widget 名
 4. comfyui_set_param       逐个改参数（提示词/尺寸/步数）
    或 comfyui_inject_text  只改文本时更省事
-5. comfyui_attach_file     有参考图就传（nodeId + widgetKey 一步到位）
+5. comfyui_attach_file     仅原生和 stdio；HTTP 请用户先在 ComfyUI 上传，再选已有文件名
 6. comfyui_run             跑，拿 promptId
 7. comfyui_get_outputs     取文件（图片/视频/gif/音频）
 8. 呈现给用户（图片内嵌、视频给链接）
-9. comfyui_save_workflow   保存改动
+9. comfyui_save_workflow   保存改动（改了节点标题则用 snapshot）
 10. comfyui_close_workflow 关掉这次为任务开的标签
 ```
 
-第 4 步要看清楚 widget 名：`comfyui_read_workflow` 返回的每个节点带 `widgets_values_named`，**那个对象的键就是可用的 key**（如 `text` / `seed` / `steps` / `cfg` / `filename_prefix`）。不要凭猜。
+第 4 步查 `comfyui_read_workflow` 顶层 `nodes[].widgets_values_named`，按实际键名选 `key`（如 `text` / `seed` / `steps` / `cfg` / `filename_prefix`）。摘要只列简单值，未列出的复杂控件不要凭猜。
 
 ### B. 修改用户正在看的工作流
 
@@ -149,9 +178,9 @@ description: 用 dsh-comfyui-canvas-control 插件的 41 个工具完整操控**
 
 ### F. 建立整洁的工作流目录（主动做，不要等用户提）
 
-用户明确要求：**agent 要有意识地整理工作流目录、规范化命名、按文件夹体系化归类**，目标是「整洁明了易用」。这不是可选项。
+新建工作流时，沿用用户现有的目录和命名规则。移动、重命名或覆盖已有工作流前先确认授权。
 
-**本机已有的目录分级**（`comfyui_list_workflows` 按目录名搜即可确认，别自己重造一套）：
+**示例目录分级**（以 `comfyui_list_workflows` 实际返回为准，不假设这些目录存在）：
 - `00-★ 马上能用` / `01-★ 我设计的商业工作流` —— 可跑的成品
 - `02-★ H3 七色工作流`、`04-★ 电影分镜辅助生图`、`11-官方模板库`
 - `00-云端API（本机不可跑）` —— 这类名字直接告诉你别碰
@@ -176,7 +205,7 @@ description: 用 dsh-comfyui-canvas-control 插件的 41 个工具完整操控**
 
 ## 呈现成品的规矩
 
-用户的原话要求：**图片直接显示在对话，视频给位置信息，点击打开**。
+**图片直接显示在对话，视频给位置信息，点击打开**。以下是格式示例，不是默认下载路径。
 
 ```
 图片：![简短说明](F:\path\to\output.png)
@@ -187,29 +216,27 @@ description: 用 dsh-comfyui-canvas-control 插件的 41 个工具完整操控**
 - 多张图就逐张列出，附一句各自的差异（seed/参数/构图）
 - 不要只说"已生成"，也不要把路径藏在长段落里
 
-`comfyui_get_outputs` 的返回里每个文件带 `kind`（image/video/gif/audio）与 `path`，按 kind 决定呈现方式。
+`comfyui_get_outputs` 按 `outputs[].kind`（image/video/gif/audio）决定呈现方式。`ready:true` 只表示已有历史记录，还需检查 `status`、`executionError`、`downloadErrors`（若有）和实际输出。
 
-**成品到底落在哪**（本机路径关系，别猜）：
+**成品路径按接入路径区分，别套用任何单机假设**：
 
-- ComfyUI 的 `output` 目录是 NTFS Junction → `G:\aigc\output`
-- ComfyUI 的 `input` 目录 → `G:\aigc\input`
-- `comfyui_get_outputs` **不传 `downloadDir`** 时，会**下载一份副本**到「项目目录」（`<DSH 工作区>/projects/<workflow_name>/`），并把这次运行的 trace 追加进 `runs.json`
+| 路径 | `get_outputs` 返回 | 怎么呈现 |
+|---|---|---|
+| DSH 原生 | 不传 `downloadDir` 会下载到项目目录 | 用 `downloaded[].local` 的真实路径 |
+| stdio MCP | 会下载到 `COMFYUI_DOWNLOAD_DIR`（默认 `<cwd>/comfyui-outputs`），`outputStem` 自动编号 | 用 `downloaded[].localPath` 的真实路径 |
+| **HTTP 34 项** | 只有 ComfyUI 的 **`/view` 相对链接**（如 `/view?filename=…&type=output`），**不下载、不落本地** | 按客户端实际地址前缀拼出可访问 URL；**不要当本地路径内嵌** |
 
-⇒ 两种呈现路线，按场景选：
-
-| 场景 | 做法 |
-|---|---|
-| 只是给用户看成品 | 直接用 `path` 里的真实路径（`G:\aigc\output\...`），**不必再下载副本** |
-| 需要归档/整理/批量对比 | 传 `downloadDir` + `outputStem`，让副本落在指定目录并自动编号 |
-
-**先看再贴**：图片路径确认存在（`Test-Path`）再写进 Markdown，否则用户看到的是一张裂图。
+**先看再贴**：本地图片路径先确认存在再写进 Markdown，否则用户看到的是裂图；HTTP 相对链接先确认客户端能访问那个前缀。
 
 ## 常见坑
 
 | 症状 | 原因 | 处理 |
 |---|---|---|
 | `comfyui_clients` 返回 count=0 | 用户的 ComfyUI 页面没开 | 让用户打开页面，或先 `comfyui_config` 检查连接 |
-| 命令 `ok:true` 但画布没变 | 多页面，命令投给了别的前端 | `comfyui_clients` 查明，传 `targetClientId` |
+| 命令 `ok:true` 但画布没变 | 多页面，命令投给了别的前端 | `comfyui_clients` 看 `clientId`/`kind`/`activePath`/`tabs`，传 `targetClientId`；仍分不清就先问用户 |
+| `GET /dsh-bridge/info` 报 401/403 或连不上 | 令牌不一致 / 来源不可信 / 前缀不对 | 核对该客户端 MCP 配置里的地址前缀与 `DSH_BRIDGE_TOKEN`；不要改用户安装 |
+| `run` / `batch_run` 报 "not idempotent — pass targetClientId" | HTTP 多前端且没指定目标 | `comfyui_clients` 定目标后重发一次；目标不明先问用户，不要盲重试 |
+| HTTP `get_outputs` 只给 `/view` 相对链接 | 该端点不下载本地文件 | 按客户端前缀拼 URL；要本地文件就用 DSH/stdio 路径 |
 | 改了参数，重开还是旧值 | **没保存** | `comfyui_save_workflow` |
 | `open_workflow` 后画布还是上一张 | 切标签和装图是两件事，桥接已处理；若仍出现，`comfyui_activate_workflow` 重切一次 | |
 | `close_workflow` 报 `UNSAVED changes` | 该标签有未保存修改 | 先存盘；用户说不要了才传 `force:true` |
@@ -220,21 +247,21 @@ description: 用 dsh-comfyui-canvas-control 插件的 41 个工具完整操控**
 | `save_workflow_as` 报 already exists | 目标路径有同名文件 | 换名字或文件夹；不会覆盖，这是保护 |
 | `rename_node` 后重开标题没变 | 用了普通 `save_workflow`——它把标题退回加载时的旧值 | 改完用 `comfyui_save_workflow_snapshot` 重存，再 `comfyui_read_workflow` 核对 `nodes[].title` |
 
-## 参数硬规则（本机约定，别自己发明）
+## 生成参数（先看用户及工作流约定）
 
-- **cfg 一律 = 1**。H3-Image 是蒸馏模型，cfg=1 时 negative 分支完全不参与计算；cfg=1.5 实测耗时约 2.5 倍且质量无提升。
-- **seed 始终随机**。固定 seed 只锁初始噪声、不锁内容，换参考图就变；唯一正当用途是做对照实验。
-- 推论：脚本里不要写死 cfg 和 seed，`control_after_generate` 保持 `randomize`。
+- 尊重用户的明确要求。采用本项目 H3-Image 配方时 cfg=1、seed 随机（`control_after_generate=randomize`）；其他工作流按其模型与实际设置，不把这套配置强加给所有模型。
+- 固定 seed 只锁初始噪声，不能保证换参考图后仍有相同内容。对照实验才专门固定它。
 
 ## 什么时候**不要**用本技能
 
 - 用户只想批量提交不关心界面 → 直接走后台 API，更快
 - 需要真正删除磁盘上的工作流文件 → 本插件不做破坏性删除
-- ComfyUI 没启动 → 先用插件的启动功能（`comfyui_config` 看状态），或让用户手动启动
+- ComfyUI 没启动 → `comfyui_config` / `GET /dsh-bridge/info` 只读看状态，然后让用户自己启动；2.0 的技能与桥接只体检提示，**不安装、不重启**
+- 目标页面分不清 → 先问用户，不要靠广播或重试碰运气
 
 ## 详细资料
 
-- `references/tool-matrix.md` —— 41 个工具的完整参数矩阵（要用哪个查哪个）
+- `references/tool-matrix.md` —— 41 个工具的参数矩阵（DSH 全量；stdio/HTTP 差异见 SKILL.md 三条路径表，要用哪个查哪个）
 - `references/layout-recipes.md` —— 布局场景配方（含实测数字）
 - `references/workflow-file-quirks.md` —— 工作流文件里类型信息大面积缺失的真相（写解析脚本必看）
 - `scripts/pick-node.mjs` —— 从 `read_workflow` 输出里按类型/标题挑节点 id 与可用 widget 名，也能列连线流向

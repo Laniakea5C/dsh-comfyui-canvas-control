@@ -79,13 +79,11 @@ export function unsupportedReason(id, platform) {
 }
 
 /**
- * Places to look for a ComfyUI install, most specific first.
- *
- * Platform-scoped on purpose: probing `C:/AI/...` on macOS is noise in the
- * "tried these" list the user reads when discovery fails.
+ * Legacy API for callers that need candidate paths. The CLI no longer
+ * discovers installations; the user's machine is never scanned by this helper.
  */
 export function comfyuiCandidates(platform, home, env = {}) {
-  const win = ['C:/AI/ComfyUI-Installs/ComfyUI/ComfyUI', 'H:/AI/ComfyUI']
+  const win = [nodePath.join(home, 'ComfyUI_windows_portable', 'ComfyUI')]
   const mac = [
     '/Applications/ComfyUI.app/Contents/Resources/ComfyUI',
     nodePath.join(home, 'Applications', 'ComfyUI.app', 'Contents', 'Resources', 'ComfyUI'),

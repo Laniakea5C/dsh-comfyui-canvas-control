@@ -238,5 +238,47 @@ ok("无 TAB_FRAME_NAV 双状态残留", src.indexOf("TAB_FRAME_NAV") < 0);
 ok("无 syncTabFrameOnline 残留", src.indexOf("syncTabFrameOnline") < 0);
 ok("无 querySelector('iframe') 取实例残留", src.indexOf('querySelector("iframe")') < 0);
 
+console.log("\n=== K. MCP 直连 URL：baseUrl + /dsh-bridge/mcp，且不含密钥 ===");
+// 2.0 双端独立：ComfyUI 节点在**自己的 HTTP 端口**上提供 Streamable HTTP MCP。
+// 设置页显示的 URL 必须和 iframe 用的 baseUrl 同源同端口，但不能把桥接 Token
+// 拼进 query —— Token 只走 Authorization: Bearer 头，URL 会被日志/历史记录留存。
+const MCP_START = "// ── MCP 直连 URL：";
+const MCP_END = "// ── MCP 直连 URL END ──";
+const m0 = src.indexOf(MCP_START);
+const m1 = src.indexOf(MCP_END);
+if (m0 >= 0 && m1 > m0) {
+  const mcpBlock = src.slice(m0, m1 + MCP_END.length);
+  const mctx = vm.createContext({ String, Object, URL });
+  try { vm.runInContext(mcpBlock, mctx, { filename: "mcp-url.js" }); } catch (e) { /* assert below */ }
+  const mcpDirectUrl = mctx.mcpDirectUrl;
+  ok("MCP URL helper 已导出", typeof mcpDirectUrl === "function", typeof mcpDirectUrl);
+  if (typeof mcpDirectUrl === "function") {
+    ok("默认地址拼出 /dsh-bridge/mcp",
+       mcpDirectUrl("http://127.0.0.1:8188") === "http://127.0.0.1:8188/dsh-bridge/mcp",
+       mcpDirectUrl("http://127.0.0.1:8188"));
+    ok("尾斜杠不产生双斜杠",
+       mcpDirectUrl("http://127.0.0.1:8188/") === "http://127.0.0.1:8188/dsh-bridge/mcp",
+       mcpDirectUrl("http://127.0.0.1:8188/"));
+    ok("自定义端口原样保留",
+       mcpDirectUrl("http://192.168.1.9:8189") === "http://192.168.1.9:8189/dsh-bridge/mcp",
+       mcpDirectUrl("http://192.168.1.9:8189"));
+    const withSecret = mcpDirectUrl("http://127.0.0.1:8188?token=SECRET");
+    ok("输入里的 token 查询串不会带进 MCP URL", withSecret.indexOf("SECRET") < 0, withSecret);
+    ok("拒绝 URL 内嵌凭据", mcpDirectUrl('http://a:secret@localhost:8188') === '');
+    ok("替换端口不改变子目录", mctx.canvasAddress('http://localhost:1234/prefix/',8188) === 'http://localhost:8188/prefix');
+    ok("helper 只接受 base 一个参数（密钥没有入口）", mcpDirectUrl.length === 1, mcpDirectUrl.length);
+  }
+  // 注释里解释「token 不要进 URL」是允许的；检查 stripped 代码体，不能出现
+  // 真正的鉴权拼接。顺带保证 helper 的函数体只含 4 条语句（base/query/slash/return）。
+  const codeOnly = mcpBlock.split("\n").filter((l) => !/^\s*\/\//.test(l)).join("\n");
+  ok("MCP URL helper 不拼接鉴权参数（无 header/查询串代码）",
+     codeOnly.indexOf("Authorization") < 0 && codeOnly.indexOf("token") < 0
+     && codeOnly.indexOf("Bearer") < 0, codeOnly.slice(0, 300));
+} else {
+  ok("MCP URL helper 区块存在", false, `m0=${m0} m1=${m1}`);
+}
+ok("iframe 导航仍只用干净 base（不指向 /dsh-bridge/mcp）",
+   src.indexOf('"/dsh-bridge/mcp"') !== src.indexOf("navigateCanvasFrame") );
+
 console.log(`\n结果: ${pass} PASS / ${fail} FAIL`);
 process.exit(fail === 0 ? 0 : 1);

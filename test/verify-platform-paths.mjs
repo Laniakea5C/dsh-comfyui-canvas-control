@@ -108,7 +108,7 @@ const macC = comfyuiCandidates('darwin', HOME, {}).join(' ')
 ok('darwin candidates offer the .app bundle', /ComfyUI\.app\/Contents\/Resources\/ComfyUI/.test(macC), macC)
 ok('darwin candidates omit Windows drive letters', !/[A-Za-z]:[\\/]/.test(macC), macC)
 const winC = comfyuiCandidates('win32', WINHOME, {}).join(' ')
-ok('win32 candidates keep Windows installs', /C:\/AI\/ComfyUI-Installs/.test(winC), winC)
+ok('win32 candidates are rooted at the supplied home', winC.split(' ').every(p => norm(p).startsWith(WINHOME + '/')) && winC.includes('ComfyUI_windows_portable'), winC)
 ok(
   'COMFYUI_DIR from the environment always wins',
   comfyuiCandidates('darwin', HOME, { COMFYUI_DIR: '/custom/gpu' })[0] === '/custom/gpu',

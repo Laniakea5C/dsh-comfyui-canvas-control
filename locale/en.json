@@ -1,4 +1,8 @@
 {
+  "meta": {
+    "title": "ComfyUI canvas control",
+    "description": "Edit and run the open workflow from chat or a split view. Install the separate ComfyUI-DSH-Canvas node and keep the canvas open."
+  },
   "plugin.name": "ComfyUI Canvas Control",
   "plugin.summary": "Operate the live ComfyUI canvas from the conversation, and ship the matching agent skill.",
   "section.title": "ComfyUI Canvas Control",

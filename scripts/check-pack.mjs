@@ -6,7 +6,7 @@
  * npm 用户毫无用处（README 在 npm 上会改成 GitHub raw 链接），却让每次 `npx` 都
  * 多下 5 MB。把图移出打包范围后降到 157 KB。这条检查就是防止有人把图又加回来。
  *
- * 同时守住「该有的文件一个都不能少」：少一个 lib/index.js 或桥接的 __init__.py，
+ * 同时守住「该有的文件一个都不能少」：少一个 lib/index.js 或 lib/bridge-client.js，
  * 装上去就是坏的，而 npm 不会报错。
  *
  * 优先用 `npm pack --dry-run --json` 拿真实清单；拿不到就退化成静态枚举
@@ -29,9 +29,9 @@ const REQUIRED = [
   'lib/client.js',
   'lib/utils.js',
   'lib/skill-sync.js',
-  'comfyui-bridge/ComfyUI-DSH-Canvas/__init__.py',
-  'comfyui-bridge/ComfyUI-DSH-Canvas/version.json',
-  'comfyui-bridge/ComfyUI-DSH-Canvas/entry/bridge.js',
+  'lib/bridge-client.js',
+  'locale/zh.json', 'locale/en.json', 'icon.svg',
+  'docs/INSTALL.zh.md', 'bin/paths.mjs',
   'mcp/server.mjs',
   'bin/cli.mjs',
   'skill/comfyui-canvas-control/SKILL.md',
@@ -65,7 +65,7 @@ let packedSize = null
 let unpackedSize = null
 const npm = spawnSync(
   process.platform === 'win32' ? 'npm.cmd' : 'npm',
-  ['pack', '--dry-run', '--json'],
+  ['pack', '--dry-run', '--json', '--ignore-scripts'],
   { cwd: ROOT, encoding: 'utf8', timeout: 120000, shell: process.platform === 'win32' },
 )
 if (npm.status === 0 && npm.stdout) {
@@ -119,6 +119,10 @@ ok('文件数 < 80', entries.length < 80, entries.length)
 console.log('\n=== 必备文件 ===')
 const paths = new Set(entries.map((e) => e.path.replace(/\\/g, '/')))
 for (const r of REQUIRED) ok(`含 ${r}`, paths.has(r))
+ok('只接受 npm 实际打包清单', packedSize !== null)
+const unwanted = [...paths].filter(p => /^(comfyui-bridge|custom_nodes|docs\/(superpowers|history))\/|\.py[co]?$|__pycache__|\.bak[-.]|\.tmp$/.test(p))
+ok('不携带节点端代码、备份或开发文件', unwanted.length === 0, unwanted)
+ok('版本范围包含本次适配的 DSH', pkg.engines?.dsh === '^0.3.0-rc.2')
 
 console.log('\n=== 不许进包的东西 ===')
 const imgs = entries.filter((e) => /\.(png|jpe?g|webp|gif)$/i.test(e.path))

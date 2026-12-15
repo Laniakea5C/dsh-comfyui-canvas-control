@@ -2,38 +2,47 @@
 
 对象：`dsh-comfyui-canvas-control`（ComfyUI 画布操控插件）
 平台：Windows（路径统一写成 `%APPDATA%` / `%USERPROFILE%`，实际展开为 `C:\Users\<用户名>\...`）
-写作时间：2026-12-05 13:50（仓库快照；`mcp/` 目录正在并行开发，字节数会变）
+写作时间：2026-12-05；2026-12-15 更新为「双端独立安装」口径（见下节）。
 证据分级与未核实清单见文末；**任何标「未核实」的地方都不要照着配**。
 
 ---
 
-## 0. 当前状态：有 MCP 服务，但没有 npm bin 入口
+## 0. 当前状态：两端独立安装，各选一种接入方式
 
 这一节决定下面所有片段怎么读，必须先看。
 
-### 0.1 服务端（本机实测，2026-12-05）
+### 0.1 双端拆包（2026-12-15）
+
+| 端 | 分发物 | 包含 | 不含 |
+|---|---|---|---|
+| DSH 侧 | npm 包 / DSH 插件 | 原生工具、画布、CLI、stdio MCP、随包技能 | **不再复制/包含 ComfyUI 节点** |
+| ComfyUI 侧 | 独立 ZIP | `ComfyUI-DSH-Canvas` 节点、前端脚本、原生 HTTP MCP（`POST /dsh-bridge/mcp`）、`GET /dsh-bridge/info` | 不要求 DSH 或 Node |
+
+- 两端各装各的，**不要互相安装**：客户端只选一种接入方式（stdio 或远程 HTTP MCP），避免重复工具。
+- CLI 的 `install` 子命令**已退役**：只输出迁移到 ComfyUI 侧独立 ZIP 的说明，**不写文件、不复制节点、不重启 ComfyUI**。
+- 2.0 桥接在 ComfyUI 自身的 HTTP 端口上暴露 `GET /dsh-bridge/info`，返回
+  `{version:'2.0.0', protocol:2, clients:[…], mcpPath:'/dsh-bridge/mcp'}`。
+  本机 MCP 地址即 `<ComfyUI 地址>/dsh-bridge/mcp`（`clients` 为空表示没有页面开着）。
+- 只有 stdio 需要本包的 `mcp/server.mjs`；远程 HTTP MCP 由 ComfyUI 侧节点提供，**不需要 Node**。
+
+### 0.2 服务端（stdio MCP，2026-12-15 更新）
 
 | 项 | 实测值 |
 |---|---|
-| 文件 | `mcp/server.mjs`（写作时 85,965 B，单文件） |
+| 文件 | `mcp/server.mjs`（单文件） |
 | 传输 | **stdio**，每行一个 JSON-RPC 2.0 对象 |
 | 依赖 | 零运行时依赖（只用 Node 内置模块） |
-| Node | **>= 18** |
+| Node | **22.19+（22.x）或 24+** |
 | 工具数 | **36**：34 个沿用 DSH 形态的 `comfyui_*` + `comfyui_doctor` + `comfyui_raw_command` |
-| 自测 | `node mcp/selftest.mjs` → **29/29 PASS** |
-| 握手 | `initialize` → `serverInfo {name:"comfyui-canvas", version:"1.0.0"}`、`protocolVersion "2025-06-18"`；`tools/list` → 36 个工具 |
+| 自测 | `node mcp/selftest.mjs`、`node test/verify-cli.mjs` |
+| 协议 | **双时代**：`server/discover` + 无握手的 2026-07-28（每请求 `_meta` 声明版本）；同时保留旧 `initialize`（含 2025-11-25、2025-06-18）。结果带 `resultType` 与 `_meta['io.modelcontextprotocol/serverInfo']`；不支持的版本回 -32022 |
+| 多页面 | 读图走 `GET /dsh-bridge/workflow?targetClientId=…`，run/batch_run/保存及需要时的工具把 `targetClientId` 放在 `POST /dsh-bridge/command` 的 **body 顶层**（不塞 payload） |
 
 实测命令与输出摘要见第 8 节。
 
-### 0.2 入口缺口：`package.json` 没有 `bin`
+### 0.3 两种接入形态
 
-- `package.json` **没有 `bin` 键**，仓库里也**没有 `bin/` 目录**。
-- `files` 数组已经写了 `mcp` 和 `bin`（说明打包意图已定，但入口还没接）。
-- 因此 **截至写作时，`npx -y dsh-comfyui-canvas-control comfyui-canvas-mcp` 跑不起来**：npm 找不到这个可执行文件。`comfyui-canvas-mcp` 这个名字是**待发布占位**，bin 名最终以 `package.json` 的 `bin` 字段为准。
-
-### 0.3 于是有形态 A 与形态 B
-
-**形态 A（今天就能用，已实测）**——用 `node` 直接跑包内文件：
+**形态 A：本地 stdio**——用 `node` 直接跑包内文件（或经 npm `bin` 入口 `comfyui-canvas-mcp`）：
 
 ```json
 {
@@ -60,32 +69,27 @@
 | `COMFYUI_TIMEOUT_MS` | `30000` | 单条命令等前端回报的总超时 |
 | `COMFYUI_DOWNLOAD_DIR` | `<cwd>/comfyui-outputs` | `comfyui_get_outputs` 默认下载目录 |
 
-**形态 B（待发布）**——bin 接进 `package.json` 之后：
+**形态 B：本机 HTTP MCP**——ComfyUI 侧节点原生提供，无 Node 依赖。2.0 仅开放回环；下文所谓远程方言指 URL 配置格式，云端客户端无法直连本机的 127.0.0.1。不要公开端口。
 
-```json
-{
-  "mcpServers": {
-    "comfyui-canvas": {
-      "command": "npx",
-      "args": ["-y", "dsh-comfyui-canvas-control", "comfyui-canvas-mcp"]
-    }
-  }
-}
+```text
+http://127.0.0.1:8188/dsh-bridge/mcp
 ```
 
-下文每个客户端的主片段一律给**形态 A**（能直接跑），形态 B 只在需要时一句话带过。
+先用 `GET /dsh-bridge/info` 确认 `version` / `protocol` / `clients` / `mcpPath`，再按客户端的远程方言填 URL（Claude Code 要 `type:"http"`；Antigravity 用 `serverUrl`；Qwen 用 `httpUrl`；MiniMax 用 `type:"streamable-http"`）。
+
+下文每个客户端的主片段一律给**形态 A**（StdIO）；形态 B 的字段方言见第 3.3 节。
 
 ### 0.4 三条比配置更硬的前提
 
-1. **ComfyUI 必须装着桥接节点** `comfyui-bridge/ComfyUI-DSH-Canvas/`（复制到 `custom_nodes/` 后重启 ComfyUI，新节点只在启动时加载）。装好后才有 `/dsh-bridge/workflow`、`/dsh-bridge/command`、`/dsh-bridge/result/{id}`、`/dsh-bridge/save-workflow`。
+1. **ComfyUI 必须装着 2.0 独立桥接节点 ZIP**（解压后放入 `custom_nodes/`，重启 ComfyUI，新节点只在启动时加载）。装好后才有 `GET /dsh-bridge/info`、`/dsh-bridge/workflow`、`/dsh-bridge/command`、`/dsh-bridge/result/{id}`、`POST /dsh-bridge/mcp`。CLI 的 `install` 已退役，不再复制节点。
 2. **浏览器里那个 ComfyUI 页面必须开着**。桥接脚本跑在页面内；页面关掉，前后端仍然通，但没有任何东西执行命令，所有画布工具会返回 `no ComfyUI frontend has reported yet`。
-3. **同一时刻只让一个客户端驱动画布**。桥接按 `client_id` 派发，两个前端同时连着会互相抢结果；非幂等操作要靠 `targetClientId` 指定，但验收阶段没必要制造这种复杂度。
+3. **多个页面时避免误排队/读错**。桥接按 `client_id` 派发，有多个候选页面时会拒绝没有指定目标的操作。先用 `comfyui_clients`（或 `GET /dsh-bridge/info` 的 `clients`）看现场，再给读图/运行/保存等工具传 `targetClientId`；写命令落到 command body 顶层，读图落到 `/workflow?targetClientId=`。
 
-先跑 `comfyui_doctor` 能一次看清这三件事（可达性 / 桥接路由 / 在线前端数）。
+先跑 `comfyui-canvas doctor` 能一次看清这五件事（可达性 / 2.0 info 或旧桥 / 缺桥 / token / 在线前端数）。
 
 ### 0.5 这份矩阵的证据边界
 
-- **服务端**：已实测（自测 29/29 + stdio 握手 + 36 工具）。
+- **服务端**：已实测（`node mcp/selftest.mjs`、`node test/verify-cli.mjs`；stdio 双时代握手 + 36 工具 + 多页面 targetClientId + 安全下载）。
 - **客户端配置位置/键名**：逐个标了「官方」「实测」「未核实」。
 - **逐客户端点通**：**没有做**，也做不了——9 个客户端里 6 个本机没装（见第 4 节）。所以片段标「可用」指的是「写法与路径已核实，且服务端能被拉起」，不指「我在这个客户端里亲眼看到工具列表」。
 
@@ -225,7 +229,7 @@
 claude mcp add --scope user comfyui-canvas -- node F:/DSH-skills/plugins/dsh-comfyui-canvas-control/mcp/server.mjs
 ```
 
-形态 B（bin 发布后）：`claude mcp add --scope user comfyui-canvas -- npx -y dsh-comfyui-canvas-control comfyui-canvas-mcp`
+形态 B（远程 HTTP MCP，无 Node 依赖）：`claude mcp add --transport http comfyui-canvas http://127.0.0.1:8188/dsh-bridge/mcp`（先确认 `GET /dsh-bridge/info` 的 `mcpPath`）
 
 **坑**
 
@@ -706,18 +710,17 @@ https://<你的公网域名>/mcp
 
 ### 4.3 为什么验收只能做到「配置写入正确 + MCP 协议探针」
 
-四个原因，按硬度排序：
+三个原因，按硬度排序：
 
 1. **9 个客户端里 6 个本机完全没装**（Antigravity、ChatGPT 桌面、Kimi Code、Qwen Code、通义灵码、MiniMax Code），另加 Claude Desktop **只有配置文件、没有程序目录**。没装就无法「点通」，只能对照官方文档核键名。
-2. **没有 `bin` 入口**。`package.json` 无 `bin`、仓库无 `bin/`，所以「`npx -y ...` 一行通吃所有客户端」这件事无法验证；只能验证形态 A（绝对路径 + `node`）。而形态 A 恰好会在两类地方翻车：GUI 客户端不继承 PATH、Windows 路径转义。这两类问题每个客户端表现不同，我们没有 6 个客户端可试。
-3. **MCP 连上也不等于能操控画布**。真实链路是：客户端 → MCP server → `http://127.0.0.1:8188/dsh-bridge/*` → 已装桥接节点的 ComfyUI 前端 → LiteGraph。客户端配置只覆盖第一段。ComfyUI 是否在线、页面是否开着、桥接版本是否匹配、`baseUrl` 是否可达，都不在配置文件里。
-4. **多客户端会互相干扰**。桥接按 `client_id` 派发命令，两个前端同时连着同一张画布时结果会被抢。所以「每装一个客户端就点一遍」本身会制造误判。
+2. **MCP 连上也不等于能操控画布**。真实链路是：客户端 → MCP（stdio 或远程 HTTP）→ `http://127.0.0.1:8188/dsh-bridge/*` → 已装桥接节点的 ComfyUI 前端 → LiteGraph。客户端配置只覆盖第一段。ComfyUI 是否在线、页面是否开着、桥接版本是否匹配、`baseUrl` 是否可达，都不在配置文件里。形态 A（绝对路径 + `node`）还会在两类地方翻车：GUI 客户端不继承 PATH、Windows 路径转义。
+3. **多页面会互相干扰**。桥接按 `client_id` 派发命令，两个前端同时连着同一张画布时结果会被抢。所以「每装一个客户端就点一遍」本身会制造误判；必须用 `targetClientId` 定点。
 
 因此可交付的验收边界是：
 
 - **A 档（可做，已做）**：配置文件位置、键名、JSON 合法性；本机真实文件作为格式基准（`~/.claude.json`、`~/.zcode/cli/config.json`、两处 Trae `mcp.json`、`%APPDATA%\Claude\claude_desktop_config.json`）。
-- **B 档（可做，已做）**：对 `mcp/server.mjs` 做 stdio 探针，走 `initialize` → `tools/list`，核对 serverInfo 与 36 个工具；外加 `selftest.mjs` 29 项断言。这验证「进程能被拉起、协议能对上、工具表完整」，不验证客户端 UI。
-- **C 档（本机做不到）**：9 个客户端逐个点通并实拍。缺 6 个客户端 + 缺 bin 入口，做不到就写做不到。
+- **B 档（可做，已做）**：对 `mcp/server.mjs` 做 stdio 探针（`server/discover` / 旧 `initialize` / `tools/list`），核对 serverInfo、36 工具、双时代版本、-32022 与多页面 targetClientId；`node mcp/selftest.mjs` 与 `node test/verify-cli.mjs` 全绿。这验证「进程能被拉起、协议能对上、工具表完整」，不验证客户端 UI。
+- **C 档（本机做不到）**：9 个客户端逐个点通并实拍。缺 6 个客户端，做不到就写做不到。
 
 ---
 
@@ -737,7 +740,7 @@ https://<你的公网域名>/mcp
 | 8 | Kimi Code 是否需要重启 | 官方只写启动时读取 | 不猜 |
 | 9 | Antigravity 改文件后是否必须重启 | 官方只提供 Restart 操作，未写强制重启 | 不猜 |
 | 10 | Claude Desktop 是否还装有程序本体 | 有配置、无程序目录 | 只能写「配置文件在、程序不在」 |
-| 11 | `comfyui-canvas-mcp` 这个 bin 名 | `package.json` 没有 `bin` 键；该名字是待发布占位 | bin 名最终以 `package.json` 的 `bin` 为准 |
+| 11 | 各客户端对 2.0 远程 HTTP MCP 的具体字段支持 | 只验证了 `GET /dsh-bridge/info` 的 stdio 侧与协议规范 | 未在 9 个客户端里逐个点通远程 URL，字段方言按各自官方文档，不猜 |
 | 12 | 各客户端是否接受「`node` + 本机绝对路径」 | 只在服务端侧验证了握手，客户端侧未逐一点通 | 6 个客户端没装，点不了 |
 
 ---
@@ -802,40 +805,42 @@ https://<你的公网域名>/mcp
 ```text
 > node mcp/selftest.mjs
 ...
-PASS  comfyui_group：action 参数校验（add 必须带 title）
-PASS  超时：命令已下发但前端不回报时给可读提示
+PASS  34/34 PASS, 0 FAIL / 全部通过 ✅
 
-29/29 PASS, 0 FAIL
-全部通过 ✅
-[exit=0]
+> node test/verify-cli.mjs
+...
+PASS  22/22 PASS, 0 FAIL / 全部通过 ✅
 ```
 
 ### 8.2 协议探针（stdio）
 
-向 `node mcp/server.mjs` 的 stdin 依次写入三行 JSON-RPC：`initialize` → `notifications/initialized` → `tools/list`。
+向 `node mcp/server.mjs` 的 stdin 写 JSON-RPC。现代客户端可跳过握手，直接带 `_meta` 调 `server/discover` 或 `tools/list`；旧客户端仍可用 `initialize`。
 
 ```text
-[comfyui-canvas] v1.0.0 启动 :: baseUrl=http://127.0.0.1:8188 token=未设置 timeoutMs=30000 tools=36
-{"jsonrpc":"2.0","id":1,"result":{"protocolVersion":"2025-06-18","capabilities":{"tools":{"listChanged":false}},"serverInfo":{"name":"comfyui-canvas","version":"1.0.0"},"instructions":"操控用户本机正在运行的 ComfyUI 画布（不是后台 API，是用户眼前那张图）…"}}
-{"jsonrpc":"2.0","id":2,"result":{"tools":[{"name":"comfyui_doctor",…}, …]}}
+> {"jsonrpc":"2.0","id":1,"method":"server/discover"}
+{"jsonrpc":"2.0","id":1,"result":{"resultType":"complete","supportedVersions":["2024-11-05","2025-03-26","2025-06-18","2025-11-25","2026-07-28"],"capabilities":{"tools":{"listChanged":false}},"instructions":"…","ttlMs":0,"cacheScope":"public","_meta":{"io.modelcontextprotocol/serverInfo":{"name":"comfyui-canvas","version":"<pkg.version>"}}}}
+> {"jsonrpc":"2.0","id":2,"method":"initialize","params":{"protocolVersion":"2025-11-25","capabilities":{},"clientInfo":{"name":"x","version":"0"}}}
+{"jsonrpc":"2.0","id":2,"result":{"protocolVersion":"2025-11-25","serverInfo":{"name":"comfyui-canvas","version":"<pkg.version>"},"capabilities":{"tools":{"listChanged":false}},"instructions":"…","resultType":"complete","_meta":{"io.modelcontextprotocol/serverInfo":{…}}}}
+> {"jsonrpc":"2.0","id":3,"method":"tools/list"}
+{"jsonrpc":"2.0","id":3,"result":{"tools":[{"name":"comfyui_doctor",…}, …36 个…],"resultType":"complete"}}
 [comfyui-canvas] stdin 已关闭，退出
 [exit=0]
 ```
 
-结论：**stdio 传输、协议版本、serverInfo、工具表（36）均正常**；这验证的是服务端，不是任何客户端的 UI。
+结论：**stdio 双时代握手、`server/discover`、serverInfo、工具表（36）均正常**；这验证的是服务端，不是任何客户端的 UI。
 
-### 8.3 入口状态
+### 8.3 双端拆包状态
 
 ```text
-> git status --porcelain
-?? docs/client-matrix.md
-?? mcp/
+> comfyui-canvas install --comfyui-dir <任意路径>
+comfyui-canvas install 已退役
+桥接节点与stdio/HTTP MCP 已拆成 ComfyUI 侧独立包。这个命令不再复制节点、
+不写 custom_nodes/，也不会重启 ComfyUI —— 迁移由用户在 ComfyUI 侧执行一次。
 
-> (Get-Content package.json | ConvertFrom-Json).files
-lib, comfyui-bridge, skill, mcp, bin, cordis.patch.yml, icon.svg, locale, docs, README.md, README.zh.md, CHANGELOG.md, LICENSE, NOTICE
-
-> bin 键存在？ False
-> bin/ 目录存在？ False
+> comfyui-canvas doctor   # 对 2.0 桥接
+✓ 桥接版本 2.0.0 · 协议 2 · mcpPath /dsh-bridge/mcp
+✓ 有 ComfyUI 页面连着   1 个前端
+✓ MCP server 存在
 ```
 
-即：**服务文件在、打包声明在、入口没接**。这就是第 0 节结论的直接证据。
+即：**CLI 不再复制/包含节点，install 只给迁移说明；doctor 能识别 2.0 info**。这就是第 0 节结论的直接证据。

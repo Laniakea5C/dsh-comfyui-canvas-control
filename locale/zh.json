@@ -1,4 +1,9 @@
 {
+  "meta": {
+    "title": "ComfyUI 画布控制",
+    "description": "在对话或分屏中编辑、运行当前打开的工作流。需在 ComfyUI 端单独安装 ComfyUI-DSH-Canvas 节点包并打开画布。",
+    "detail": "docs/INSTALL.zh.md"
+  },
   "plugin.name": "ComfyUI 画布控制",
   "plugin.summary": "在对话里直接操控界面上正在运行的 ComfyUI 画布，并随包提供配套 agent 技能。",
   "section.title": "ComfyUI 画布",

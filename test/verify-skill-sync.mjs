@@ -176,7 +176,7 @@ console.log("\n=== I. 真实包内技能：结构完整、版本可读 ===");
 {
   const realSrc = path.join(PKG_ROOT, "skill", BUNDLED_SKILL_NAME, "SKILL.md");
   ok("包内 SKILL.md 存在", fs.existsSync(realSrc), realSrc);
-  ok("包内 SKILL.md 有版本", readSkillVersion(realSrc) === "1.0.0", readSkillVersion(realSrc));
+  ok("包内 SKILL.md 有版本", readSkillVersion(realSrc) === "2.0.0", readSkillVersion(realSrc));
   ok("技能名与常量一致", BUNDLED_SKILL_NAME === "comfyui-canvas-control", BUNDLED_SKILL_NAME);
 
   const refDir = path.join(PKG_ROOT, "skill", BUNDLED_SKILL_NAME, "references");
@@ -199,7 +199,7 @@ console.log("\n=== J. 用真实包做一次端到端同步 ===");
   ok("SKILL.md 落位", fs.existsSync(path.join(installed, "SKILL.md")));
   ok("references 落位", fs.existsSync(path.join(installed, "references", "tool-matrix.md")));
   ok("scripts 落位", fs.existsSync(path.join(installed, "scripts", "pick-node.mjs")));
-  ok("装出来的版本是 1.0.0", readSkillVersion(path.join(installed, "SKILL.md")) === "1.0.0");
+  ok("导出的技能与源版本一致", readSkillVersion(path.join(installed, "SKILL.md")) === readSkillVersion(path.join(PKG_ROOT, "skill", BUNDLED_SKILL_NAME, "SKILL.md")));
 
   const res2 = syncBundledSkill(PKG_ROOT, fresh);
   ok("再跑一次是 kept（幂等）", res2.action === "kept", res2.action);

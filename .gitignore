@@ -27,3 +27,4 @@ __pycache__/
 
 # npm pack 产物
 *.tgz
+/dist/

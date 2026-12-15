@@ -30,13 +30,11 @@ dsh-comfyui-canvas-control
    节点自定义标题在保存时丢失。本包新增
    `graph.serialize()` 完整快照 + 后端直写 `/dsh-bridge/save-workflow` 的通道
    （`comfyui_save_workflow_snapshot`）。
-3. **随包技能 + 加载时同步。** 本包携带 `skill/comfyui-canvas-control/`
-   （SKILL.md + references + scripts），并在插件加载时同步到
-   `~/.dsh/skills/comfyui-canvas-control/`；上游只在运行时注册 4 份内联 SOP。
+3. **随包技能。** 2.0 改为 DSH 运行时注册，不再复制到个人目录，并另提供独立技能包。
 4. **补全三处工具文档缺口。** 上游技能的工具矩阵漏了 `comfyui_create_workflow` /
    `comfyui_rename_node` / `comfyui_save_workflow_as`，本包补齐到 41/41。
-5. **桥接节点取自实际可用版本。** 上游包内 `comfyui-bridge/` 的内嵌副本是 26 命令
-   的旧版；本包内置的是 39 命令的版本（含工作流增删改、布局整理、快照保存）。
+5. **独立桥接节点。** 从 2.0 起，ComfyUI 节点包含直连 HTTP MCP，单独分发；
+   DSH 包只含客户端、原生工具、技能及可选 stdio 适配器。
 
 上游权益
 --------

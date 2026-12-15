@@ -1,6 +1,6 @@
 # 工具参数矩阵
 
-37 个工具，按用途分区。**用到哪个查哪个，不要整篇读。**
+这里列 DSH 原生插件的 **41 个工具**（stdio MCP 36 项 = 其中 34 个同名工具 + `comfyui_doctor` + `comfyui_raw_command`；HTTP MCP 34 项 = stdio 去掉 `comfyui_attach_file` 与 `comfyui_raw_command`，且 `get_outputs` 只返回 `/view` 相对链接、不下载本地文件）。三端差异与接入地址见 `SKILL.md`，**用到哪个查哪个，不要整篇读。**
 
 约定：
 - 标 ★ 的是**写操作**（会改画布或磁盘）
@@ -17,13 +17,13 @@
 **count=0 就是没有页面开着**——后续所有命令都会失败，先解决这个。
 
 ### `comfyui_config`
-无参数。看连接配置 + 当前会话的画布专注状态（`activeView: "canvas"|"chat"`）。
+无参数。2.0 只做**只读体检**：看连接状态 + 当前会话的画布专注状态（`activeView: "canvas"|"chat"`）+ 是否配置过启动命令（`hasLaunchCommand`）；**不回显启动命令本身**。
 排查「命令发出去没人接」时先跑它。
 
 ### `comfyui_read_workflow`
-无参数。读当前画布：节点摘要 + 完整 workflow JSON。
-**每个节点带 `widgets_values_named`——那个对象的键就是 `set_param` 能用的 key。**
-节点 id 在新版前端是**字符串**（如 `"70"`）。
+可传 `targetClientId`。读当前画布：节点摘要 + 完整 workflow JSON。
+查 `nodes[].widgets_values_named` 的简单值控件名称，不要假设完整 workflow 里也有该字段。
+读到数字形式的字符串 ID（如 `"70"`）时，按写入工具要求转为数字。
 
 ### `comfyui_inspect_canvas`
 无参数。只读体检。
@@ -37,12 +37,12 @@
 | `query` | string | 路径子串（不区分大小写） |
 | `limit` | number | 默认 80，上限 500 |
 
-本机库 3000+ 个，**先用关键词收窄再取**，别直接拉 500 条。
+大型库**先用关键词收窄再取**，别直接拉 500 条。
 
 ### `comfyui_read_source` / `comfyui_edit_source`
 开发自定义节点用，日常画布操作不需要。
-`read_source(node)` 列目录；`read_source(node, path)` 读文件。
-`edit_source(node, path, content)` 写文件 → 之后要 `comfyui_reload`（**仅 Windows**；macOS / Linux 手动重启 ComfyUI 进程）。
+仅 DSH。`read_source(node)` 列目录；`read_source(node, path)` 读文件。
+`edit_source(node, path, content)` 会改源码，先确认授权。`comfyui_reload` 只重启本插件本次启动的子进程，不按端口杀进程；外部启动的请用原启动器。
 
 ### `comfyui_debug`
 无参数。检查画布结构问题（未连接的必需输入），会闪红提示节点，**不运行**。
@@ -285,16 +285,16 @@ runs: [{overrides:[{nodeId,key,value}]}, ...]
 matrix: {fields:[{nodeId,key,values:[...]}], mode:"zip"|"product"}
 ```
 
-返回每组各自的 `promptId`。依次用 `get_outputs` 收。
+多页面时 `run` 和 `batch_run` 均需 `targetClientId`。单批最多 256 次、矩阵最多 64 个字段。按 `runs[].promptId` 依次用 `get_outputs` 收。
 
 ### `comfyui_get_outputs`
 | 参数 | 类型 | 说明 |
 |---|---|---|
 | `promptId` | string **必需** | |
-| `downloadDir` | string | 不传则用项目目录 |
-| `outputStem` | string | 文件名主干，存为 `<stem>.<NN>.<ext>`，**自动编号不覆盖** |
+| `downloadDir` | string | 仅原生/stdio。默认分别为项目目录、`COMFYUI_DOWNLOAD_DIR` 或 `comfyui-outputs` |
+| `outputStem` | string | 仅原生/stdio，自动编号为 `<stem>.<NN>.<ext>` |
 
-返回每个文件带 `kind`（image/video/gif/audio）、`filename`、`path`、`url`。
+`outputs[]` 带 `kind`（image/video/gif/audio）、`filename`、`url`。HTTP 只传 `promptId`，按 `/view` 链接取文件。原生下载读 `downloaded[].local`，stdio 读 `downloaded[].localPath`。
 还在跑时返回 `ready:false`，继续等。
 
 **呈现规则**：`kind=image` → 内嵌 `![说明](绝对路径)`；`kind=video` → 给 `[文件名](绝对路径)` 链接，不内嵌。
@@ -327,7 +327,8 @@ matrix: {fields:[{nodeId,key,values:[...]}], mode:"zip"|"product"}
 
 ## 七、维护类（日常不用）
 
-`comfyui_setup_bridge`（装桥接节点到 ComfyUI）、`comfyui_reload`（重启 ComfyUI 让节点代码生效；仅 Windows，其他系统会明确报错）、`comfyui_upgrade`（升级 ComfyUI 与自定义节点）、`comfyui_load_workflow`（把 JSON 灌进当前标签，**不绑文件**，会导致另存副本，正常情况别用）。
+2.0 起，`comfyui_config` 与 `comfyui_setup_bridge` 都**只做只读体检和迁移提示**：不复制桥接文件、不重启 ComfyUI。节点由用户按 ComfyUI 包说明手动放进 `custom_nodes/`。`comfyui_config` 用 `hasLaunchCommand` 表示是否配过启动命令，不再回显命令内容。
+`comfyui_reload`（仅重启本次由插件启动的子进程）、`comfyui_upgrade`（更新 Git 仓库）只在 DSH 提供。`comfyui_load_workflow` 三端都有，它把 JSON 灌进当前标签，**不绑文件**。HTTP 没有 `comfyui_attach_file` / `comfyui_raw_command`。
 
 ---
 
@@ -336,14 +337,14 @@ matrix: {fields:[{nodeId,key,values:[...]}], mode:"zip"|"product"}
 几乎所有工具都接受。含义：**只把命令投给这一个前端**。
 
 - 只有一个页面开着 → 不用传
-- 多个页面开着 → **写操作必须传**，否则命令广播，你改的可能是看不见的那个页面
+- 多个页面开着 → **画布读写都要传**，否则存在多个候选时 2.0 会拒绝执行
 - `comfyui_clients` 拿 `clientId`
 
-副作用差别：幂等操作（改参数/移动节点）广播无害；**非幂等操作（切标签、关标签）必须用 `targetClientId` 收窄**。
+不要根据最近上报时间猜目标；先核对 `kind`、`activePath` 和 `tabs`，仍不能确定时询问用户。
 
 ---
 
 ## 参数类型的两个坑
 
-1. **节点 id 是字符串**。`read_workflow` 返回 `"70"`，`getNodeById` 传 `"70"` 或 `70` 都行（内部转字符串），但回执里是字符串。
+1. **节点 ID 与页面 ID 不同**。写入工具的 `nodeId` 用数字，`targetClientId` 用页面返回的完整字符串。
 2. **`value` 是 JSON 类型**。数字传数字（`steps: 20` 不要传 `"20"`），布尔传布尔。字符串参数里的数字除外（某些 widget 就是字符串）。

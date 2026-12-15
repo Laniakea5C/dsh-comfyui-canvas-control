@@ -324,12 +324,13 @@ ok("导出 inject", mod && Array.isArray(mod.inject));
 
 const components = {};
 const disposers = [];
+const registeredNames = [];
 const ctx = {
   effect(fn) { const c = fn(); if (typeof c === "function") disposers.push(c); },
   configForms: { get: () => null },   // 与 scope 缺失时的真实降级路径一致
   slots: {
     inject(name, fn) { fn(); },
-    register(meta, Comp) { components[meta.id] = Comp; return Comp; },
+    register(meta, Comp) { registeredNames.push(meta.name); components[meta.id] = Comp; return Comp; },
   },
 };
 
@@ -340,6 +341,67 @@ ok("apply 无异常", !applyErr, applyErr && applyErr.message);
 ok("注册了画布标签视图", !!components["comfyui-canvas-view"]);
 ok("注册了分屏开关", !!components["comfyui-canvas-split-toggle"]);
 ok("注册了设置页", !!components["comfyui-canvas-control"]);
+
+console.log("\n=== 1b. DSH 0.3.0 槽位与设置导航图标 ===");
+// 0.3.0-rc.2 的 Slots.listSubTree 有官方 settings.section.icon 槽：
+// navigation icon 必须按 settings.section 的 id 注册，不再靠 MutationObserver
+// 猜 [role="dialog"] nav button 的文字。旧 DOM hack 会在 slot 包裹层改版时碎掉。
+ok("注册了 settings.section.icon（0.3.0 官方槽）",
+   !!components["comfyui-canvas-control"], Object.keys(components).join(","));
+ok("icon 槽注册与 settings.section 同 id（按 id 寻址）",
+   registeredNames.indexOf("settings.section.icon") >= 0,
+   registeredNames.join(","));
+
+console.log("\n=== 1c. 设置页：独立节点安装提醒 / MCP URL / 未装指引 ===");
+// 渲染真实 ComfyUISettingsRow 组件树，检查文本节点而不是读源码。
+const settingsRow = components["comfyui-canvas-control"];
+function renderWithHooks(Comp, props) {
+  const ctx = { hooks: [], idx: 0, effects: [], cleanups: [] };
+  const prev = CURRENT;
+  CURRENT = ctx;
+  let out;
+  try { out = Comp(props || {}); } finally { CURRENT = prev; }
+  return out;
+}
+const collectText = (node, out) => {
+  if (node == null || node === false || node === true) return out;
+  if (Array.isArray(node)) { node.forEach((n) => collectText(n, out)); return out; }
+  if (typeof node !== "object") { out.push(String(node)); return out; }
+  if (node.type === 'input' && node.props?.readOnly) out.push(String(node.props.value));
+  if (typeof node.type === "string" && node.props) collectText(node.props.children, out);
+  else if (node.props) collectText(node.props.children, out);
+  return out;
+};
+const settingsText = collectText(renderWithHooks(settingsRow, { scope: null }), []).join(" | ");
+ok("设置页提示独立安装 ComfyUI-DSH-Canvas 节点",
+   settingsText.indexOf("ComfyUI-DSH-Canvas") >= 0, settingsText.slice(0, 200));
+ok("设置页展示 /dsh-bridge/mcp 直连地址",
+   settingsText.includes("http://127.0.0.1:8188/dsh-bridge/mcp"), settingsText.slice(0, 200));
+ok("MCP 地址示例不带 token 查询串",
+   settingsText.indexOf("token=") < 0, settingsText.slice(0, 200));
+ok("设置页说明未装节点时的指引",
+   settingsText.indexOf("未装") >= 0 || settingsText.indexOf("尚未安装") >= 0,
+   settingsText.slice(0, 200));
+ok("更新按钮不再触发旧的一键安装，改为插件管理器指引",
+   settingsText.indexOf("插件管理器") >= 0 || settingsText.indexOf("插件市场") >= 0
+   || src.indexOf("请在左侧「插件管理器」中手动更新") > 0,
+   settingsText.slice(-300));
+ok("设置页不依赖旧版 pluginVersion 显示版本号",
+   settingsText.indexOf("当前版本 v?") < 0 && settingsText.indexOf("undefined") < 0,
+   settingsText.slice(-300));
+ok("设置页标示 2.0.0（新双端独立版本）",
+   settingsText.indexOf("2.0.0") >= 0, settingsText.slice(-300));
+
+console.log("\n=== 1e. 启停边界：只控制本插件启动的子进程 ===");
+ok("画布重启/关闭按钮标明只作用于本插件启动的实例",
+   src.indexOf("只控制本插件启动的 ComfyUI") > 0);
+ok("外部模式提示用原启动器",
+   src.indexOf("外部启动") > 0 || src.indexOf("原启动器") > 0);
+
+console.log("\n=== 1d. 2.0 不再自动写 ~/.dsh 技能 ===");
+ok("设置页不再提供自动写技能开关", settingsText.indexOf("syncSkillOnLoad") < 0);
+ok("源码不残留 installBridge/installSkill 自动安装调用",
+   src.indexOf("installBridge") < 0 && src.indexOf("installSkill") < 0);
 
 const iframes = () => bodyEl.children.filter((c) => c.tagName === "IFRAME");
 

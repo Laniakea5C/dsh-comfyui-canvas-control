@@ -17,6 +17,19 @@ const RESULT_URL = "/dsh-bridge/result";
 const COMMAND_EVENT = "dsh-bridge-command";
 const DEBOUNCE_MS = 300;
 
+// ComfyUI 1.61.21 / 1.62.2 的 `api.fetchApi()` 会自动带 `Comfy-User` 头（多用户
+// 现场决定 /userdata 目录归属）。本桥的 /report、/result、/save-workflow 直接用
+// fetch 访问同端口路由，必须显式带同一个头，否则多用户下会落到 default 目录。
+// 新前端的 user 存在 api.user；旧前端可能只把用户名存在 localStorage。
+function currentUser() {
+  try { if (api.user) return api.user; } catch { /* 老版本 api 无 user */ }
+  try { return localStorage.getItem("comfyui_user") ?? ""; } catch { return ""; }
+}
+const REPORT_HEADERS = () => ({
+  "Content-Type": "application/json",
+  "Comfy-User": currentUser(),
+});
+
 // Stable per-tab identity: lets the backend route a command to one frontend
 // even when several tabs are open (DSH canvas tab + a native ComfyUI tab).
 // The backend echoes the last-reported clientId back as `target`, and only
@@ -31,6 +44,9 @@ function summarize(graph) {
     id: String(node.id),
     type: node.type ?? node.comfyClass ?? "unknown",
     title: node.title || node.type || "",
+    widgets_values_named: Object.fromEntries((node.widgets ?? [])
+      .filter(w => w.name && !/password|secret|api[_-]?key|token/i.test(w.name))
+      .map(w => [w.name, w.value]).filter(([, v]) => ['number','string','boolean'].includes(typeof v))),
   }));
 }
 
@@ -42,7 +58,7 @@ function serializeGraph(graph) {
   }
 }
 
-function report() {
+async function report() {
   try {
     const graph = app.graph;
     if (!graph) return;
@@ -66,15 +82,15 @@ function report() {
       activePath: tabInfo.activePath,
       tabs: tabInfo.tabs,
     };
-    fetch(REPORT_URL, {
+    const response = await fetch(REPORT_URL, {
       method: "POST",
-      headers: { "Content-Type": "application/json" },
+      headers: REPORT_HEADERS(),
       body: JSON.stringify(body),
-    }).catch(() => {
-      // Backend may not be up yet during startup; next change retries.
     });
+    return response.ok;
   } catch {
     // Never let a reporting error break the canvas.
+    return false;
   }
 }
 
@@ -158,14 +174,14 @@ function scheduleReport() {
 
 // ------- M1: write path -------
 
+// ComfyUI 1.61.21 / 1.62.2 把 LiteGraph 打成全局（useGlobalLitegraph 注入
+// window.LiteGraph），static/scripts/ 下根本没有 litegraph.js 文件 —— 旧版
+// 的 `import("../../scripts/litegraph.js")` fallback 必 404（被 catch 吞掉，
+// 只是噪声）。直接从官方全局取；拿不到就抛清晰错误，不再静默降级到 null。
 async function resolveLiteGraph() {
-  if (window.LiteGraph) return window.LiteGraph;
-  try {
-    const mod = await import("../../scripts/litegraph.js");
-    return mod.LiteGraph ?? window.LiteGraph;
-  } catch {
-    return window.LiteGraph;
-  }
+  const LG = window.LiteGraph ?? window.comfyAPI?.litegraph?.LiteGraph ?? null;
+  if (!LG) throw new Error("LiteGraph global unavailable: window.LiteGraph not injected by this ComfyUI frontend");
+  return LG;
 }
 
 // Apply a widget value with combo validation + callback, shared by set_param
@@ -426,7 +442,22 @@ function workflowPathExists(ws, fullPath) {
   return (ws.workflows ?? []).some((w) => String(w.path) === fullPath);
 }
 
-async function executeCommand(cmd, payload) {
+function uniqueWorkflow(items, query) {
+  const norm = s => String(s ?? '').replace(/\\/g, '/').replace(/^\/+/, '');
+  const name = norm(query);
+  if (!name.trim()) throw new Error('Missing workflow path or index');
+  for (const matches of [w => norm(w.path) === name,
+    w => norm(w.path).endsWith('/' + name),
+    w => norm(w.filename) === name || norm(w.fullFilename) === name,
+    w => norm(w.path).includes(name) && /\.json$/i.test(w.path)]) {
+    const found = items.filter(matches);
+    if (found.length > 1) throw new Error('Ambiguous workflow name; pass the complete workflow path');
+    if (found.length === 1) return found[0];
+  }
+  return null;
+}
+
+async function executeCommand(cmd, payload, commandId) {
   const graph = app.graph;
   const LiteGraph = await resolveLiteGraph();
 
@@ -542,16 +573,15 @@ async function executeCommand(cmd, payload) {
 
       // 定位目标标签：按顺序尝试 完整路径 → 文件名 → 唯一子串
       let idx = -1;
-      if (want == null) {
+      if (want == null && payload.index != null) {
+        if (!Number.isInteger(payload.index) || payload.index < 0 || payload.index >= tabs.length) throw new Error('Invalid tab index');
+        idx = payload.index;
+      } else if (want == null) {
         const act = ws.activeWorkflow;
         idx = act ? tabs.findIndex((w) => w === act || norm(w.path) === norm(act.path)) : -1;
         if (idx < 0) idx = tabs.length - 1;
       } else {
-        const t = norm(want);
-        idx = tabs.findIndex((w) => norm(w.path) === t);
-        if (idx < 0) idx = tabs.findIndex((w) => norm(w.filename) === t || norm(w.fullFilename) === t);
-        if (idx < 0) idx = tabs.findIndex((w) => norm(w.path).endsWith("/" + t));
-        if (idx < 0) idx = tabs.findIndex((w) => norm(w.path).includes(t) && /\.json$/i.test(w.path));
+        idx = tabs.indexOf(uniqueWorkflow(tabs, want));
       }
       if (idx < 0) {
         throw new Error(`tab not found: ${want ?? "(active)"} — open tabs: ${tabs.map((w) => w.path).join(" | ")}`);
@@ -562,7 +592,7 @@ async function executeCommand(cmd, payload) {
         || norm(victim.path) === norm(ws.activeWorkflow?.path);
 
       // 未保存修改保护：除非显式 force，否则拒绝。默认不丢用户内容。
-      const dirty = !!victim._isModified;
+      const dirty = !!(victim.isModified || victim._isModified);
       if (dirty && !payload.force) {
         throw new Error(
           `tab has UNSAVED changes: ${victim.path} — ` +
@@ -653,10 +683,7 @@ async function executeCommand(cmd, payload) {
       const target = norm(want);
       const lib = ws.workflows ?? [];
       // 支持三种写法：完整相对路径 / 文件名 / 唯一子串
-      let hit = lib.find((w) => norm(w.path) === target)
-        ?? lib.find((w) => norm(w.filename) === target || norm(w.fullFilename) === target)
-        ?? lib.find((w) => norm(w.path).endsWith("/" + target))
-        ?? lib.find((w) => norm(w.path).includes(target) && /\.json$/i.test(w.path));
+      const hit = uniqueWorkflow(lib, target);
       if (!hit) {
         const sample = lib.filter((w) => /\.json$/i.test(w.path || "")).slice(0, 8)
           .map((w) => w.path);
@@ -669,9 +696,8 @@ async function executeCommand(cmd, payload) {
       };
       // 已经开着就直接切过去，不重复打开（避免同一个文件开两个标签）
       if (ws.activeWorkflow?.path === hit.path && ws.activeWorkflow?.content != null) {
-        const mounted = await mountWorkflowIntoCanvas(ws.activeWorkflow);
         scheduleReport();
-        return { opened: false, reusedTab: true, path: hit.path, before, after: before, ...mounted };
+        return { opened: false, reusedTab: true, path: hit.path, before, after: before, nodes: graph.nodes.length };
       }
       await ws.openWorkflow(hit);
       // 打开是异步装载，等一拍让 activeWorkflow 稳定
@@ -715,19 +741,14 @@ async function executeCommand(cmd, payload) {
       if (typeof want === "number" || /^\d+$/.test(String(want))) {
         target = open[Number(want)] ?? null;
       } else {
-        const norm = (s) => String(s ?? "").replace(/\\/g, "/");
-        const t = norm(want);
-        target = open.find((w) => norm(w.path) === t)
-          ?? open.find((w) => norm(w.filename) === t)
-          ?? open.find((w) => norm(w.path).includes(t));
+        target = uniqueWorkflow(open, want);
       }
       if (!target) {
         throw new Error(`workflow is not open: ${want} — open tabs: ${open.map((w) => w.path).join(" | ")}`);
       }
       const beforePath = ws.activeWorkflow?.path ?? null;
       if (target === ws.activeWorkflow && ws.activeWorkflow?.content != null) {
-        const mounted = await mountWorkflowIntoCanvas(ws.activeWorkflow);
-        return { switched: false, alreadyActive: true, activePath: beforePath, ...mounted };
+        return { switched: false, alreadyActive: true, activePath: beforePath, nodes: graph.nodes.length };
       }
       await ws.openWorkflow(target);
       const deadline = Date.now() + 8000;
@@ -1107,15 +1128,15 @@ async function executeCommand(cmd, payload) {
       const overrides = Array.isArray(payload.overrides) ? payload.overrides : [];
       // Snapshot the touched widgets so we can restore them afterwards.
       const saved = [];
-      for (const o of overrides) {
-        const node = graph.getNodeById(+o.nodeId);
-        if (!node) throw new Error(`override node not found: ${o.nodeId}`);
-        const widget = (node.widgets ?? []).find((w) => w.name === o.key);
-        if (!widget) throw new Error(`override widget not found: ${o.nodeId}.${o.key}`);
-        saved.push({ node, widget, prev: widget.value });
-        widget.value = o.value;
-      }
       try {
+        for (const o of overrides) {
+          const node = graph.getNodeById(+o.nodeId);
+          if (!node) throw new Error(`override node not found: ${o.nodeId}`);
+          const widget = (node.widgets ?? []).find((w) => w.name === o.key);
+          if (!widget) throw new Error(`override widget not found: ${o.nodeId}.${o.key}`);
+          saved.push({ node, widget, prev: widget.value });
+          widget.value = o.value;
+        }
         const { output } = await app.graphToPrompt();
         const resp = await api.fetchApi("/prompt", {
           method: "POST",
@@ -1127,7 +1148,7 @@ async function executeCommand(cmd, payload) {
         return { promptId: json.prompt_id, nodeErrors: json.node_errors ?? null };
       } finally {
         // Restore regardless of outcome so the canvas is never left altered.
-        for (const s of saved) {
+        for (const s of saved.reverse()) {
           s.widget.value = s.prev;
           s.node.setDirtyCanvas?.(true, true);
         }
@@ -1143,34 +1164,11 @@ async function executeCommand(cmd, payload) {
         throw new Error("this ComfyUI frontend lacks app.graphToPrompt");
       }
       const runs = Array.isArray(payload.runs) ? payload.runs : [];
+      if (!runs.length || runs.length > 256) throw new Error('batch_run requires 1–256 runs');
       const results = [];
       for (const run of runs ?? []) {
-        const overrides = Array.isArray(run.overrides) ? run.overrides : [];
-        const saved = [];
-        for (const o of overrides) {
-          const node = graph.getNodeById(+o.nodeId);
-          if (!node) throw new Error(`override node not found: ${o.nodeId}`);
-          const widget = (node.widgets ?? []).find((w) => w.name === o.key);
-          if (!widget) throw new Error(`override widget not found: ${o.nodeId}.${o.key}`);
-          saved.push({ node, widget, prev: widget.value });
-          widget.value = o.value;
-        }
-        try {
-          const { output } = await app.graphToPrompt();
-          const resp = await api.fetchApi("/prompt", {
-            method: "POST",
-            headers: { "Content-Type": "application/json" },
-            body: JSON.stringify({ prompt: output }),
-          });
-          const json = await resp.json().catch(() => null);
-          if (!resp.ok) throw new Error(json?.error?.message ?? `prompt HTTP ${resp.status}`);
-          results.push({ promptId: json.prompt_id, nodeErrors: json.node_errors ?? null });
-        } finally {
-          for (const s of saved) {
-            s.widget.value = s.prev;
-            s.node.setDirtyCanvas?.(true, true);
-          }
-        }
+        if (app.graph !== graph) throw new Error(`Workflow changed during batch; already queued: ${results.length}`);
+        results.push(await executeCommand('run', run));
       }
       return { queued: results.length, runs: results };
     }
@@ -1220,7 +1218,7 @@ async function executeCommand(cmd, payload) {
     // comfyui_read_workflow does not serve a stale cache when the page is
     // open but idle (no recent change to trigger a debounced report).
     case "refresh_report": {
-      report();
+      if (!await report()) throw new Error('Canvas report was not accepted. Check the bridge and graph size.');
       return { reported: true };
     }
 
@@ -1390,19 +1388,34 @@ async function executeCommand(cmd, payload) {
       if (!node) throw new Error(`node not found: ${nodeId}`);
       const before = node.title;
       node.title = title;
-      // 关键：同步 lastSerialization，否则 save_workflow 会把 title 回退成旧值。
-      let lastSerializationPatched = false;
-      try {
-        const ls = node.lastSerialization;
-        if (ls && typeof ls === "object") {
-          ls.title = title;
-          lastSerializationPatched = true;
-        }
-      } catch { /* 老版本无 lastSerialization 时不影响画布显示 */ }
+      // 关键：同步序列化基线，否则 save_workflow 会把 title 回退成旧值。
+      // 1.61.x/1.62.x 真名是蛇形 `last_serialization`（bundle 里
+      // `e.last_serialization ?? e.serialize()`），对象还可能藏在
+      // `node._state.last_serialization`；旧前端用驼峰 `lastSerialization`。
+      // 三处都写，兼容新旧且返回实际命中的字段清单。
+      const patchedFields = [];
+      const patch = (holder, key, path) => {
+        try {
+          const ls = holder?.[key];
+          if (ls && typeof ls === "object") {
+            ls.title = title;
+            patchedFields.push(path);
+          }
+        } catch { /* 该前端没有这个字段，跳过 */ }
+      };
+      patch(node, "last_serialization", "last_serialization");
+      patch(node._state, "last_serialization", "_state.last_serialization");
+      patch(node, "lastSerialization", "lastSerialization");
       // 标记画布脏，促使前端排一次重绘（标题栏才会立刻刷成新字）。
       try { node.setDirtyCanvas?.(true, true); node.graph?.setDirtyCanvas?.(true, true); } catch { /* 可选能力 */ }
       scheduleReport();
-      return { nodeId: String(node.id), before: before ?? "", title: node.title, lastSerializationPatched };
+      return {
+        nodeId: String(node.id),
+        before: before ?? "",
+        title: node.title,
+        lastSerializationPatched: patchedFields.length > 0,
+        patchedFields,
+      };
     }
 
     // ── v0.1.19 新增：快照保存（标题能真正落盘的唯一可靠路径）──────────────
@@ -1445,15 +1458,15 @@ async function executeCommand(cmd, payload) {
 
       const res = await fetch("/dsh-bridge/save-workflow", {
         method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ path: rel, workflow: snapshot }),
+        headers: REPORT_HEADERS(),
+        body: JSON.stringify({ path: rel, workflow: snapshot, clientId: CLIENT_ID, commandId }),
       });
       const out = await res.json().catch(() => null);
       if (!res.ok || !out?.ok) {
         throw new Error(`save-workflow failed: ${out?.error ?? res.status}`);
       }
       // 让前端知道磁盘上的内容已经更新，避免它继续显示「未保存」的脏标记。
-      try { active && (active.isModified = false); } catch { /* 只读属性，忽略 */ }
+      try { if (active?.path === rel) active.isModified = false; } catch { /* 只读属性，忽略 */ }
       scheduleReport();
       return {
         saved: true,
@@ -1667,7 +1680,7 @@ async function executeCommand(cmd, payload) {
 }
 
 function postResult(cmdId, ok, raw) {
-  const body = { id: cmdId, ok };
+  const body = { id: cmdId, clientId: CLIENT_ID, ok };
   if (ok) {
     body.result = raw;
   } else {
@@ -1675,48 +1688,43 @@ function postResult(cmdId, ok, raw) {
   }
   fetch(RESULT_URL, {
     method: "POST",
-    headers: { "Content-Type": "application/json" },
+    headers: REPORT_HEADERS(),
     body: JSON.stringify(body),
   }).catch(() => {});
 }
 
+let initialized = false;
+const watchedGraphs = new WeakSet();
+const pendingGroups = new WeakMap();
 app.registerExtension({
   name: "ComfyUI-DSH-Canvas",
-  setup() {
-    const graph = app.graph;
+  // 1.62 gives each workflow its own graph. Never patch the startup graph.
+  beforeConfigureGraph(data, _missing, _app, context) {
+    const graph = context?.graph ?? app.graph;
     if (!graph) return;
-
-    // M0: report on canvas changes, preserving any existing handler.
-    // The arrow keeps `this` from the setup scope; forward the graph itself so
-    // a handler that relies on `this` still sees the graph.
-    const prevOnChange = graph.onChange;
-    graph.onChange = (...args) => {
-      if (typeof prevOnChange === "function") {
-        try { prevOnChange.apply(graph, args); } catch { /* ignore */ }
-      }
-      scheduleReport();
-    };
-    const prevGraphConfigure = graph.configure ?? null;
-    if (typeof graph.configure === "function") {
-      graph.configure = function (...args) {
-        const out = prevGraphConfigure.apply(this, args);
+    pendingGroups.set(graph, data?.groups ?? []);
+    if (!watchedGraphs.has(graph)) {
+      watchedGraphs.add(graph);
+      const prevOnChange = graph.onChange;
+      graph.onChange = function (...args) {
         scheduleReport();
-        // v0.1.11: re-attach persisted group membership after a graph load so
-        // saved workflows restore which nodes belong to each group.
-        const data = args[0];
-        const groupsData = Array.isArray(data?.groups) ? data.groups : null;
-        const groups = this?._groups ?? null;
-        if (groupsData && Array.isArray(groups)) {
-          for (let i = 0; i < groups.length && i < groupsData.length; i++) {
-            const ids = groupsData[i]?.nodes;
-            if (!Array.isArray(ids)) continue;
-            const nodeObjs = ids.map((id) => this.getNodeById(+id)).filter(Boolean);
-            groupSetNodes(groups[i], nodeObjs, true);
-          }
-        }
-        return out;
+        return prevOnChange?.apply(this, args);
       };
     }
+  },
+  afterConfigureGraph(_missing, _app, context) {
+    const graph = context?.graph ?? app.graph;
+    const data = pendingGroups.get(graph);
+    pendingGroups.delete(graph);
+    graph?._groups?.forEach((group, i) => {
+      const ids = data?.[i]?.nodes;
+      if (Array.isArray(ids)) groupSetNodes(group, ids.map(id => graph.getNodeById(id)).filter(Boolean), true);
+    });
+    scheduleReport();
+  },
+  setup() {
+    if (initialized) return;
+    initialized = true;
 
     // v0.1.11: persist group membership in saved workflows — patch the group
     // serializer so member ids land in the workflow JSON next to
@@ -1733,23 +1741,27 @@ app.registerExtension({
         }
         return data;
       };
-    });
+    }).catch((e) => console.warn('[ComfyUI-DSH-Canvas] group serialization unavailable', e));
 
     // M1: listen for write commands pushed over the WebSocket.
     // Per-tab targeting (M3): when the backend names a target clientId (the
     // last one that reported), only that tab executes — several open ComfyUI
     // tabs must not each run the same command. No target = any tab may run.
-    api.addEventListener(COMMAND_EVENT, async (event) => {
+    let commandQueue = Promise.resolve();
+    api.addEventListener(COMMAND_EVENT, (event) => {
       const msg = event?.detail;
       if (!msg || !msg.id || !msg.cmd) return;
-      if (msg.target && msg.target !== CLIENT_ID) return;
-      try {
-        const raw = await executeCommand(msg.cmd, msg.payload ?? {});
-        postResult(msg.id, true, raw);
-      } catch (err) {
-        console.error("[ComfyUI-DSH-Canvas] command failed", msg.cmd, err);
-        postResult(msg.id, false, err);
-      }
+      if (msg.target !== CLIENT_ID) return;
+      commandQueue = commandQueue.then(async () => {
+        try {
+          const raw = await executeCommand(msg.cmd, msg.payload ?? {}, msg.id);
+          postResult(msg.id, true, raw);
+        } catch (err) {
+          console.error("[ComfyUI-DSH-Canvas] command failed", msg.cmd, err);
+          postResult(msg.id, false, err);
+        }
+      });
+      return commandQueue;
     });
 
     // v0.1.1 fix: node previews (SaveImage/PreviewImage thumbnails) sometimes
@@ -1807,6 +1819,7 @@ app.registerExtension({
     startHeartbeat();
     // iframe 里桥接可能被重复 setup，先清一次再启，保证只有一个定时器
     window.addEventListener("pagehide", stopHeartbeat);
+    window.addEventListener("pageshow", startHeartbeat);
     window.addEventListener("beforeunload", stopHeartbeat);
     document.addEventListener("visibilitychange", () => {
       // 从后台切回来时立刻补一次，不等下一个 30 秒

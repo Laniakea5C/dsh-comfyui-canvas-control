@@ -5,7 +5,7 @@
  * 为什么要有它：这个包的能力本来只在 DSH 里能用（标签栏画布、侧边分屏）。
  * 但还有一大批人用 Claude Code / Cursor / Trae / Kimi / ZCode / 千问 …
  * 他们要的是「一句话装上，然后在自己的客户端里就能操控 ComfyUI」。
- * 所以这个 CLI 干四件事：装桥接、写技能、配 MCP、体检。
+ * 所以这个 CLI 干四件事：迁移提示、写技能、配 MCP、体检。
  *
  * 设计约束（不要改）：
  *   - 零运行时依赖，只用 node:* 内置模块。
@@ -14,17 +14,18 @@
  *   - 不认识的客户端就诚实说「未核实」，不要编路径 —— 编一个看起来合理的路径，
  *     用户照着配然后失败，比直接说不知道糟得多。
  */
-import { copyFileSync, existsSync, mkdirSync, readFileSync, readdirSync, statSync, writeFileSync, cpSync } from 'node:fs'
+import { copyFileSync, existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { homedir } from 'node:os'
 import nodePath from 'node:path'
 import { fileURLToPath } from 'node:url'
-import { clientConfigPath, comfyuiCandidates, unsupportedReason } from './paths.mjs'
+import { clientConfigPath, unsupportedReason } from './paths.mjs'
+import { syncBundledSkill } from '../lib/skill-sync.js'
+import { serverBase } from '../lib/bridge-client.js'
 
 const HERE = nodePath.dirname(fileURLToPath(import.meta.url))
 const PKG_ROOT = nodePath.resolve(HERE, '..')
 const pkg = JSON.parse(readFileSync(nodePath.join(PKG_ROOT, 'package.json'), 'utf8'))
 const MCP_ENTRY = nodePath.join(PKG_ROOT, 'mcp', 'server.mjs')
-const BRIDGE_SRC = nodePath.join(PKG_ROOT, 'comfyui-bridge', 'ComfyUI-DSH-Canvas')
 const SKILL_SRC = nodePath.join(PKG_ROOT, 'skill', 'comfyui-canvas-control')
 
 const HOME = homedir()
@@ -235,6 +236,7 @@ async function fetchT(url, opts = {}, ms = 8000) {
   try {
     return await fetch(url, {
       ...opts,
+      redirect: 'error',
       signal: ac.signal,
       // 加上 Connection: close，避免 undici 的连接池留下 keep-alive 套接字把进程吊住。
       headers: { Connection: 'close', ...(opts.headers ?? {}) },
@@ -242,20 +244,6 @@ async function fetchT(url, opts = {}, ms = 8000) {
   } finally {
     clearTimeout(timer)
   }
-}
-
-/** 找 ComfyUI 安装目录：要同时有 main.py 与 custom_nodes/。找不到返回 null。 */
-function discoverComfyUI(explicit) {
-  const candidates = [
-    explicit,
-    // 平台先分开：在 macOS 上探 C:/ 与 H:/ 只是噪音，排错时那串
-    // 「试过这些位置」会把用户引到不存在的路径上。
-    ...comfyuiCandidates(PLATFORM, HOME, process.env),
-  ].filter(Boolean)
-  for (const dir of candidates) {
-    if (existsSync(p(dir, 'main.py')) && existsSync(p(dir, 'custom_nodes'))) return { dir, candidates }
-  }
-  return { dir: null, candidates }
 }
 
 /** 按 keyPath 逐层取/建对象。 */
@@ -281,7 +269,7 @@ function readJsonLenient(file) {
 
 /** 生成 stdio 条目。形态 A：node + 绝对路径（今天就能用，不依赖 bin）。 */
 function mcpEntry(extraEnv = {}) {
-  const env = { COMFYUI_BASE_URL: process.env.COMFYUI_BASE_URL || 'http://127.0.0.1:8188', ...extraEnv }
+  const env = { COMFYUI_BASE_URL: serverBase(process.env.COMFYUI_BASE_URL || 'http://127.0.0.1:8188'), ...extraEnv }
   return { command: 'node', args: [toPosix(MCP_ENTRY)], env }
 }
 
@@ -307,49 +295,31 @@ function mcpSnippetToml(name) {
 
 const SERVER_NAME = 'comfyui-canvas'
 
-// ── 子命令：install ──────────────────────────────────────────────
-async function cmdInstall(args) {
-  const { dir: target, candidates } = discoverComfyUI(args['--comfyui-dir'])
-
-  if (!target) {
-    fail('找不到 ComfyUI 安装目录。')
-    say('')
-    say('试过这些位置都不像 ComfyUI（要同时有 main.py 与 custom_nodes/）：')
-    for (const d of candidates) say(`  ${C.dim}${d}${C.x}`)
-    say('')
-    say(`请显式指定：${C.c}comfyui-canvas install --comfyui-dir "D:/path/to/ComfyUI"${C.x}`)
-    return 1
-  }
-
-  const destDir = p(target, 'custom_nodes', 'ComfyUI-DSH-Canvas')
-  say(`ComfyUI：${C.c}${target}${C.x}`)
-  if (!existsSync(BRIDGE_SRC)) {
-    fail(`包内缺桥接节点目录：${BRIDGE_SRC}`)
-    return 1
-  }
-
-  if (existsSync(destDir)) {
-    const bk = backup(p(destDir, '__init__.py'))
-    if (bk) say(`${okMark()} 已备份旧 __init__.py → ${C.dim}${nodePath.basename(bk)}${C.x}`)
-  }
-  mkdirSync(destDir, { recursive: true })
-  cpSync(BRIDGE_SRC, destDir, { recursive: true })
-  say(`${okMark()} 桥接节点已写入 ${C.dim}${destDir}${C.x}`)
-
-  const ver = existsSync(p(destDir, 'version.json'))
-    ? JSON.parse(readFileSync(p(destDir, 'version.json'), 'utf8')).version
-    : '?'
-  say(`${okMark()} 节点版本 ${ver}`)
+// ── 子命令：install（已退役） ─────────────────────────────────────
+/**
+ * 双端拆包后，桥接节点不再随 DSH 包分发；CLI 也不再复制节点。
+ * 这条命令保留为可发现、可执行的迁移提示：不写文件、不重启、不猜用户路径。
+ */
+function cmdInstall() {
+  say(`${C.y}comfyui-canvas install 已退役${C.x}`)
   say('')
-  warn('下一步必须重启 ComfyUI 进程，桥接才会加载（改 .py 不能热重载）。')
-  say(`  重启后打开 ComfyUI 页面，再跑 ${C.c}comfyui-canvas doctor${C.x} 确认。`)
+  say('桥接节点与stdio/HTTP MCP 已拆成 ComfyUI 侧独立包。这个命令不再复制节点、')
+  say('不写 custom_nodes/，也不会重启 ComfyUI —— 迁移由用户在 ComfyUI 侧执行一次。')
+  say('')
+  say(`${C.b}迁移步骤${C.x}`)
+  say(`  1) 取得 ComfyUI 侧独立 ZIP（节点包），解压后把 ComfyUI-DSH-Canvas 放到 <ComfyUI> 的 custom_nodes/ 下`)
+  say(`  2) ComfyUI 侧升级完成后再打开 ComfyUI 页面，然后用 doctor 确认`)
+  say(`  3) ${C.c}comfyui-canvas doctor${C.x} 将分别报告 2.0 信息 / 旧桥 / 缺桥 / token / 无前端`)
+  say('')
+  say(`${C.dim}本包只保留：技能写入、MCP 配置生成、体检与迁移指引。${C.x}`)
   return 0
 }
 
 // ── 子命令：skill ────────────────────────────────────────────────
 function cmdSkill(args) {
-  const target = args['--target'] || 'all'
+  const target = args['--target']
   const explicit = args['--dir']
+  if (!target && !explicit) { fail('请显式指定 skill --dir <技能根目录> 或 --target <客户端>'); return 1 }
   if (!existsSync(SKILL_SRC)) {
     fail(`包内缺技能目录：${SKILL_SRC}`)
     return 1
@@ -357,13 +327,9 @@ function cmdSkill(args) {
 
   const write = (dir, label) => {
     const dest = p(dir, 'comfyui-canvas-control')
-    if (existsSync(dest)) {
-      const bk = backup(p(dest, 'SKILL.md'))
-      if (bk) say(`  ${okMark()} ${label}：已备份旧 SKILL.md`)
-    }
-    mkdirSync(dest, { recursive: true })
-    cpSync(SKILL_SRC, dest, { recursive: true })
-    say(`  ${okMark()} ${label} → ${C.dim}${dest}${C.x}`)
+    const result = syncBundledSkill(PKG_ROOT, dir)
+    if (!result.ok) throw new Error(result.reason)
+    say(`  ${okMark()} ${label} (${result.action}) → ${C.dim}${dest}${C.x}`)
     return true
   }
 
@@ -467,7 +433,7 @@ function cmdMcp(args) {
 
 // ── 子命令：doctor ───────────────────────────────────────────────
 async function cmdDoctor() {
-  const base = (process.env.COMFYUI_BASE_URL || 'http://127.0.0.1:8188').replace(/\/+$/, '')
+  const base = serverBase(process.env.COMFYUI_BASE_URL || 'http://127.0.0.1:8188')
   const token = process.env.COMFYUI_BRIDGE_TOKEN || ''
   const h = token ? { Authorization: `Bearer ${token}` } : {}
   let bad = 0
@@ -482,7 +448,7 @@ async function cmdDoctor() {
   // 1. ComfyUI 在不在
   let stats = null
   try {
-    const r = await fetchT(`${base}/system_stats`, { headers: h }, 5000)
+    const r = await fetchT(`${base}/system_stats`, {}, 5000)
     if (r.ok) stats = await r.json()
   } catch {
     /* 落到下面的失败分支 */
@@ -495,58 +461,73 @@ async function cmdDoctor() {
     return 1
   }
 
-  // 2. 桥接装没装
-  let snap = null
-  let bridgeMissing = false
+  // 2. 桥接身份：新版由 GET /dsh-bridge/info 提供版本/协议/页面/mcpPath。
+  //    旧桥没有 info 路由，但 /dsh-bridge/workflow 还在 —— 靠这个区分「旧桥」与「缺桥」。
+  let info = null
+  let infoStatus = null
+  let tokenRejected = false
   try {
-    const r = await fetchT(`${base}/dsh-bridge/workflow`, { headers: h }, 8000)
-    if (r.status === 404) bridgeMissing = true
-    else if (r.ok) snap = await r.json()
+    const r = await fetchT(`${base}/dsh-bridge/info`, { headers: h }, 8000)
+    infoStatus = r.status
+    const text = await r.text()
+    if (r.ok) {
+      try { info = JSON.parse(text) } catch { info = null }
+    } else if (r.status === 401 || r.status === 403) {
+      tokenRejected = true
+    }
   } catch {
-    bridgeMissing = true
+    infoStatus = null
   }
-  if (bridgeMissing) {
-    row('桥接节点已安装', false, '路由 404')
+
+  if (tokenRejected) {
+    if (infoStatus === 403) { fail('HTTP 403：请检查回环地址和 Origin，节点不开放远程访问。'); return 1 }
+    row('桥接令牌', false, `HTTP ${infoStatus}`)
     say('')
-    fail('ComfyUI 里没有桥接节点。先跑 comfyui-canvas install，然后重启 ComfyUI。')
+    fail('令牌不一致：桥接接受了连接但拒绝了本端令牌（HTTP 401/403）。')
+    say(`  把 ${C.c}COMFYUI_BRIDGE_TOKEN${C.x} 设成 ComfyUI 侧 DSH_BRIDGE_TOKEN 一致的值；两边都没设时本端也留空。`)
     return 1
   }
-  row('桥接节点已安装', true)
 
-  // 3. 版本一致 —— 从磁盘读双方版本。
-  // 早先想从 /dsh-bridge/workflow 的响应里抠版本号，但那个快照根本不含版本字段
-  // （只有 nodes/workflow/prompt/client_id/updated_at/clients），所以永远是「未知」。
-  // 改为读安装位的 version.json，这才是真源。
-  const { dir: comfyDir } = discoverComfyUI()
-  const bundledVer = existsSync(p(BRIDGE_SRC, 'version.json'))
-    ? JSON.parse(readFileSync(p(BRIDGE_SRC, 'version.json'), 'utf8')).version
-    : null
-  let installedVer = null
-  if (comfyDir) {
-    const vf = p(comfyDir, 'custom_nodes', 'ComfyUI-DSH-Canvas', 'version.json')
-    if (existsSync(vf)) {
-      try {
-        installedVer = JSON.parse(readFileSync(vf, 'utf8')).version
-      } catch {
-        /* 版本文件坏了就当未知 */
-      }
+  let snap = null
+  let workflowAlive = false
+  if (info && typeof info.version === 'string') {
+    const protocol = Number(info.protocol)
+    row('ComfyUI 侧独立桥接包', true, `version ${info.version} · 协议 ${Number.isFinite(protocol) ? protocol : '?'} · mcpPath ${info.mcpPath ?? '未声明'}`)
+    if (protocol === 2 && info.mcpPath === '/dsh-bridge/mcp') {
+      say(`  ${C.g}✓${C.x} 新版桥接：可用 ${C.c}${info.mcpPath || '/dsh-bridge/mcp'}${C.x} 走原生 HTTP MCP`)
+    } else {
+      row('节点协议兼容', false, '请升级到 2.0 独立包')
+    }
+  } else {
+    // 没有 info：再探旧路由。有 workflow = 旧桥需要迁移；两个都没有 = 没装。
+    try {
+      const r = await fetchT(`${base}/dsh-bridge/workflow`, { headers: h }, 8000)
+      workflowAlive = r.ok
+      if (r.ok) snap = await r.json()
+    } catch {
+      workflowAlive = false
+    }
+    if (workflowAlive) {
+      row('桥接节点已安装', false, '旧版桥接（无 /dsh-bridge/info）')
+      say('')
+      warn('检测到旧版桥接：画布命令仍能跑，但没有 2.0 的 HTTP MCP 与在线页面清单。')
+      say(`  请改用 ComfyUI 侧独立 ZIP 包升级；本 CLI 只给迁移指引，不复制节点、不重启。`)
+    } else {
+      row('桥接节点已安装', false, 'info/workflow 均不可用')
+      say('')
+      fail('ComfyUI 里没有 2.0 桥接，也没有旧桥接。')
+      say(`  取 ComfyUI 侧独立 ZIP，把 ComfyUI-DSH-Canvas 放进 <ComfyUI>/custom_nodes/ 后重启 ComfyUI。`)
+      return 1
     }
   }
-  if (installedVer && bundledVer) {
-    row('桥接版本与本包一致', installedVer === bundledVer, `安装位 ${installedVer} / 包内 ${bundledVer}`)
-  } else {
-    say(
-      `  ${C.y}·${C.x} 桥接版本：安装位 ${installedVer ?? '读不到'} / 包内 ${bundledVer ?? '未知'}` +
-        (comfyDir ? '' : `${C.dim}（没找到 ComfyUI 目录，可用 --comfyui-dir 或 COMFYUI_DIR 指定）${C.x}`),
-    )
-  }
 
-  // 4. 有没有前端在报 —— 这是最关键的一条
-  const clients = Array.isArray(snap?.clients) ? snap.clients : []
+  // 3. 在线页面数（2.0 用 info.clients；旧桥用 workflow.clients）
+  const clients = Array.isArray(info?.clients) ? info.clients
+    : Array.isArray(snap?.clients) ? snap.clients : []
   row('有 ComfyUI 页面连着', clients.length > 0, `${clients.length} 个前端`)
   if (clients.length === 0) {
     say('')
-    warn('页面没开。桥接跑在页面脚本里，页面不开「画布操控」全部无效。')
+    warn('页面没开。桥接脚本跑在页面里，页面不开「画布操控」全部无效。')
     say(`  打开 ${base} 后重跑本命令。`)
   } else if (clients.length > 1) {
     say('')
@@ -554,11 +535,11 @@ async function cmdDoctor() {
     say('  否则命令可能落到你没在看的那一页。')
   }
 
-  // 5. MCP 入口
+  // 4. MCP 入口（stdio 由本包提供；远程 HTTP MCP 由 ComfyUI 侧提供）
   row('MCP server 存在', existsSync(MCP_ENTRY), nodePath.relative(PKG_ROOT, MCP_ENTRY))
   row('已通过 bin 暴露', Boolean(pkg.bin?.['comfyui-canvas-mcp']), pkg.bin?.['comfyui-canvas-mcp'] ?? '未声明')
 
-  // 6. 技能装到哪了
+  // 5. 技能装到哪了
   say('')
   say(`${C.dim}技能安装情况（决定 AI 知不知道这些工具怎么用）${C.x}`)
   let anySkill = false
@@ -574,6 +555,8 @@ async function cmdDoctor() {
     say(`  ${C.y}·${C.x} 一个都没装。跑 ${C.c}comfyui-canvas skill --target all${C.x}`)
   }
 
+  // 旧桥不是 healthy：必须让 doctor 以失败码退出，避免把「该迁移」误报成全绿。
+  if (!info) bad++
   say('')
   if (bad === 0) say(`${C.g}体检通过${C.x}`)
   else say(`${C.r}${bad} 项未通过${C.x}`)
@@ -595,7 +578,7 @@ function cmdList() {
     if (c.skills) say(`  ${' '.repeat(15)} ${C.dim}skills: ${c.skills}${C.x}`)
   }
   say('')
-  say(`${C.dim}注意：ChatGPT 与 WorkBuddy 桌面端不接受本地 stdio 配置，见 docs/client-matrix.md。${C.x}`)
+  say(`${C.dim}注意：云端不能访问本机回环地址。接入条件及替代方式见 docs/INSTALL.zh.md。${C.x}`)
   return 0
 }
 
@@ -620,22 +603,22 @@ function help() {
   say(`${C.b}comfyui-canvas${C.x} v${pkg.version} —— 操控你眼前那个 ComfyUI 画布`)
   say('')
   say(`${C.b}用法${C.x}`)
-  say(`  comfyui-canvas install [--comfyui-dir <路径>]   把桥接节点装进 ComfyUI（装完要重启 ComfyUI）`)
+  say(`  comfyui-canvas install                         已退役：只输出迁移到 ComfyUI 侧独立包的说明（不写/不重启）`)
   say(`  comfyui-canvas skill  [--target <名|all>] [--dir <路径>]   把技能写进各 agent 客户端的技能目录`)
   say(`  comfyui-canvas mcp    --target <名> [--write]   打印/写入该客户端的 MCP 配置`)
   say(`  comfyui-canvas doctor                          体检：ComfyUI、桥接、页面、MCP、技能`)
   say(`  comfyui-canvas list                            列出支持的客户端与配置文件位置`)
   say('')
   say(`${C.b}典型流程${C.x}`)
-  say(`  1) comfyui-canvas install          # 装桥接，然后重启 ComfyUI`)
+  say(`  1) 取得 ComfyUI 侧独立 ZIP，把节点放进 <ComfyUI>/custom_nodes/ 并重启 ComfyUI`)
   say(`  2) 打开 ComfyUI 页面                # 桥接跑在页面里，页面不开就不工作`)
-  say(`  3) comfyui-canvas mcp --target claude-code --write`)
-  say(`  4) comfyui-canvas skill --target all`)
-  say(`  5) comfyui-canvas doctor           # 全绿才算装好`)
+  say(`  3) comfyui-canvas mcp --target claude-code  # 预览配置；也可直接使用 HTTP MCP 地址`)
+  say(`  4) comfyui-canvas skill --dir <技能根目录>  # 可选，原生插件不需要此步`)
+  say(`  5) comfyui-canvas doctor           # 识别 2.0 info / 旧桥 / 缺桥 / token / 无前端`)
   say('')
   say(`${C.b}MCP 客户端（在别人的 agent 里用）${C.x}`)
   say(`  comfyui-canvas-mcp                # stdio server，配置里 command 指它即可`)
-  say(`  ${C.dim}或直接用：npx -y ${pkg.name} comfyui-canvas-mcp${C.x}`)
+  say(`  ${C.dim}或直接用：node "${MCP_ENTRY}"${C.x}`)
   say('')
   say(`${C.dim}配置路径按系统自动选：Windows 用 %APPDATA%，macOS 用 ~/Library/Application Support，Linux 用 $XDG_CONFIG_HOME。${C.x}`)
   say('')
@@ -643,7 +626,7 @@ function help() {
   say(`  COMFYUI_BASE_URL      默认 http://127.0.0.1:8188`)
   say(`  COMFYUI_BRIDGE_TOKEN  桥接共享密钥（配了才需要）`)
   say(`  COMFYUI_TIMEOUT_MS    命令结果等待上限，默认 30000`)
-  say(`  COMFYUI_DIR           告诉 install 去哪找 ComfyUI`)
+  say(`  COMFYUI_DIR           ComfyUI 安装目录提示（仅诊断参考，不再用于复制节点）`)
   say('')
   say(`${C.dim}本工具不联网（除本地 ComfyUI），不读密钥，不上报任何数据。${C.x}`)
   return 0

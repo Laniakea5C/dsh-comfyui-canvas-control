@@ -52,9 +52,21 @@ function readPackageVersion() {
 const VERSION = readPackageVersion()
 const SERVER_INFO = { name: 'comfyui-canvas', version: VERSION }
 
-/** 我们支持协商的 MCP 协议版本；客户端要求别的就回最新已知版本。 */
-const PROTOCOL_VERSION = '2025-06-18'
-const SUPPORTED_PROTOCOLS = ['2024-11-05', '2025-03-26', '2025-06-18']
+/**
+ * 双时代（dual-era）协议：
+ *   - 现代 2026-07-28：每个请求用 _meta 声明版本，无 initialize 握手，
+ *     server 必须实现 server/discover（MCP 官方规范 2026-07-28）。
+ *   - 旧版 2025-11-25 及更早：initialize 握手，保留原样兼容既有客户端。
+ */
+const PROTOCOL_VERSION = '2026-07-28'
+const SUPPORTED_PROTOCOLS = ['2024-11-05', '2025-03-26', '2025-06-18', '2025-11-25', '2026-07-28']
+const LEGACY_PROTOCOL_VERSION = '2025-06-18'
+const SERVER_CAPABILITIES = { tools: { listChanged: false } }
+const DISCOVERY_INSTRUCTIONS =
+  '操控用户本机正在运行的 ComfyUI 画布（不是后台 API，是用户眼前那张图）。' +
+  '第一次动手前先跑 comfyui_doctor：它一次看清 ComfyUI 有没有在跑、页面有没有在报、有几个前端在线。' +
+  '页面没开时所有画布工具都会失败并返回 "no ComfyUI frontend has reported yet" —— 那不是 bug，' +
+  '而是这条通道的前提（桥接脚本跑在 ComfyUI 页面里）。'
 
 const DEFAULT_BASE_URL = 'http://127.0.0.1:8188'
 const DEFAULT_TIMEOUT_MS = 30_000
@@ -103,8 +115,13 @@ function toPositiveInt(value, fallback) {
 
 function config() {
   const rawBase = String(process.env.COMFYUI_BASE_URL || '').trim()
+  let url
+  try { url = new URL(rawBase || DEFAULT_BASE_URL) } catch { throw new Error('Invalid COMFYUI_BASE_URL') }
+  if (!['http:', 'https:'].includes(url.protocol) || url.username || url.password || url.search || url.hash) {
+    throw new Error('Set COMFYUI_BASE_URL to an HTTP(S) root without credentials, query or fragment.')
+  }
   return {
-    baseUrl: (rawBase || DEFAULT_BASE_URL).replace(/\/+$/, ''),
+    baseUrl: url.href.replace(/\/+$/, ''),
     token: String(process.env.COMFYUI_BRIDGE_TOKEN || '').trim(),
     timeoutMs: toPositiveInt(process.env.COMFYUI_TIMEOUT_MS, DEFAULT_TIMEOUT_MS),
     downloadDir: String(process.env.COMFYUI_DOWNLOAD_DIR || '').trim(),
@@ -157,6 +174,7 @@ async function fetchWithTimeout(url, options = {}) {
   try {
     return await fetch(url, {
       method: options.method || 'GET',
+      redirect: 'error',
       headers: options.headers,
       body: options.body,
       signal: controller.signal,
@@ -201,16 +219,23 @@ function httpFailure(res, body, what) {
   return new ToolError(`桥接请求失败（HTTP ${status}）：${what}${snippet ? ` —— ${snippet}` : ''}`)
 }
 
-/** 读画布快照：GET /dsh-bridge/workflow（带 clients 清单）。 */
-async function getSnapshot() {
+/** 把可选的目标页面写进 URL 查询串，避免多个页面误读同一个缓存。 */
+function withTarget(url, targetClientId) {
+  const id = typeof targetClientId === 'string' && targetClientId.trim() ? targetClientId.trim() : ''
+  return id ? `${url}?targetClientId=${encodeURIComponent(id)}` : url
+}
+
+/** 读画布快照：GET /dsh-bridge/workflow?targetClientId=…（带 clients 清单）。 */
+async function getSnapshot(targetClientId, route = 'workflow') {
   const { baseUrl, timeoutMs } = config()
-  const url = `${baseUrl}/dsh-bridge/workflow`
+  const url = withTarget(`${baseUrl}/dsh-bridge/${route}`, targetClientId)
   const res = await fetchWithTimeout(url, {
     headers: bridgeHeaders(),
     timeoutMs: Math.min(timeoutMs, 15_000),
   })
   const text = await res.text()
-  if (!res.ok) throw httpFailure(res, text, 'GET /dsh-bridge/workflow')
+  if (route === 'clients' && res.status === 404) return getSnapshot()
+  if (!res.ok) throw httpFailure(res, text, `GET /dsh-bridge/${route}`)
   if (!text) return {}
   try {
     return JSON.parse(text)
@@ -416,7 +441,10 @@ function normalizeSnapshot(snapshot) {
 
 /** batch_run 的 matrix 形式展开成具体的 runs（zip = 并行槽位，product = 笛卡尔积）。 */
 function expandBatchMatrix(args) {
-  if (Array.isArray(args?.runs)) return args.runs
+  if (Array.isArray(args?.runs)) {
+    if (args.matrix || !args.runs.length || args.runs.length > 256) throw new ToolError('use runs (1–256) OR matrix')
+    return args.runs
+  }
   const matrix = args?.matrix
   if (!matrix || typeof matrix !== 'object') {
     throw new ToolError(
@@ -435,6 +463,10 @@ function expandBatchMatrix(args) {
     return { nodeId: field.nodeId, key: field.key, values: field.values }
   })
   const mode = matrix.mode === 'zip' ? 'zip' : 'product'
+  if (fields.length > 64 || normalized.some(f => !f.values.length || f.values.length > 256) ||
+      (mode === 'product' && normalized.reduce((n, f) => n * f.values.length, 1) > 256)) {
+    throw new ToolError('Batch limit: 64 fields, 256 runs. Split the request.')
+  }
 
   if (mode === 'zip') {
     const length = Math.min(...normalized.map((field) => field.values.length))
@@ -566,7 +598,7 @@ function targetOf(args) {
 
 const TARGET_PARAM = {
   type: 'string',
-  description: 'Optional: deliver this command only to one ComfyUI frontend (clientId from comfyui_clients). Required for non-idempotent ops (activate/close tab) when several pages are open.',
+  description: 'Select one page using clientId from comfyui_clients. Required when multiple pages are open.',
 }
 
 const TOOLS = [
@@ -601,10 +633,14 @@ const TOOLS = [
 
       let res
       try {
-        res = await fetchWithTimeout(`${baseUrl}/dsh-bridge/workflow`, {
+        res = await fetchWithTimeout(`${baseUrl}/dsh-bridge/info`, {
           headers: bridgeHeaders(),
           timeoutMs: Math.min(timeoutMs, 8000),
         })
+        if (res.status === 404) {
+          await res.body?.cancel()
+          res = await fetchWithTimeout(`${baseUrl}/dsh-bridge/workflow`, { headers: bridgeHeaders(), timeoutMs: 5000 })
+        }
       } catch (error) {
         report.verdict = `连不上 ComfyUI（${baseUrl}）：${error instanceof Error ? error.message : String(error)}`
         report.hints.push('确认 ComfyUI 正在运行：浏览器里直接打开上面的 baseUrl 应该能看到 ComfyUI 界面。')
@@ -649,11 +685,11 @@ const TOOLS = [
         activePath: client?.activePath ?? null,
         isLastReporter: client?.isLastReporter === true,
       }))
-      report.hasReport = Boolean(snapshot?.updated_at)
+      report.hasReport = clients.length > 0 || Boolean(snapshot?.updated_at)
       if (report.hasReport && Number.isFinite(snapshot.updated_at)) {
         report.reportAgeSeconds = Math.max(0, Math.round(Date.now() / 1000 - snapshot.updated_at))
       }
-      report.bridgeVersion = null
+      report.bridgeVersion = snapshot?.version || null
 
       if (report.clientCount === 0) {
         report.verdict = report.hasReport
@@ -663,7 +699,7 @@ const TOOLS = [
         report.hints.push('如果页面明明开着还是 0，检查浏览器控制台有没有 ComfyUI-DSH-Canvas 的报错，或者换个浏览器/关掉拦截脚本的扩展。')
       } else if (report.clientCount > 1) {
         report.ok = true
-        report.verdict = `正常：${report.clientCount} 个 ComfyUI 前端同时在线。命令默认广播给全部，取第一个成功的结果。`
+        report.verdict = `正常：${report.clientCount} 个 ComfyUI 前端同时在线。按工作流选择一个 targetClientId。`
         report.hints.push('切换/关闭标签这类非幂等操作必须传 targetClientId，否则可能改到你没在看的那个页面。')
       } else {
         report.ok = report.hasReport
@@ -682,14 +718,14 @@ const TOOLS = [
     description: 'List the ComfyUI frontends currently connected to this server (each with the workflows it has open). ' +
       'Use it when an edit reports success but the canvas you are looking at does not change — that means more than one ' +
       'ComfyUI page is open and the command landed elsewhere. Then pass targetClientId on the edit tool to pin it.',
-    inputSchema: { type: 'object', properties: {} },
+    inputSchema: { type: 'object', properties: { targetClientId: TARGET_PARAM } },
     async run() {
-      const snapshot = await getSnapshot()
+      const snapshot = await getSnapshot(undefined, 'clients')
       const clients = Array.isArray(snapshot.clients) ? snapshot.clients : []
       return {
         count: clients.length,
         warning: clients.length > 1
-          ? '多个 ComfyUI 前端同时在线：命令会广播给全部。非幂等操作（切标签/关标签）请用 targetClientId 指定。'
+          ? '多个 ComfyUI 前端同时在线：请用 targetClientId 指定唯一目标。'
           : null,
         updatedAt: snapshot.updated_at ?? null,
         clients,
@@ -701,12 +737,13 @@ const TOOLS = [
     description: 'Read the current ComfyUI canvas state: node list summary plus the full workflow JSON. Use before editing ' +
       'the canvas so you know which node ids exist and how they are connected. Each node carries widgets_values_named — ' +
       'its keys are exactly what comfyui_set_param accepts.',
-    inputSchema: { type: 'object', properties: {} },
-    async run() {
-      // 先让前端立刻重报一次，避免拿到空闲页面的陈旧缓存。尽力而为：
+    inputSchema: { type: 'object', properties: { targetClientId: TARGET_PARAM } },
+    async run(args) {
+      // 先让指定页面立刻重报一次，避免读到另一个标签页的陈旧缓存。尽力而为：
       // 封顶 2.5s，页面卡住也不能把这次读拖住（读失败就用缓存）。
-      await callCommand('refresh_report', {}, { capMs: 2500 }).catch(() => null)
-      const snapshot = await getSnapshot()
+      const targetClientId = targetOf(args)
+      await callCommand('refresh_report', {}, { targetClientId, capMs: 2500 }).catch(() => null)
+      const snapshot = await getSnapshot(targetClientId)
       if (!snapshot || !snapshot.updated_at) {
         throw new ToolError(
           'ComfyUI 还没有上报任何画布状态：no ComfyUI frontend has reported yet。',
@@ -732,14 +769,7 @@ const TOOLS = [
     description: 'List workflow files in the ComfyUI library (optionally filtered by a case-insensitive substring), plus ' +
       'which ones are currently open. Use this to find the exact path for comfyui_open_workflow instead of guessing — ' +
       'an unopened/unknown path is what pushes callers into load_workflow (which makes detached copies).',
-    inputSchema: {
-      type: 'object',
-      properties: {
-        query: { type: 'string', description: 'Case-insensitive substring filter over paths.' },
-        limit: { type: 'number', description: 'Max entries returned (default 80, cap 500).' },
-        targetClientId: TARGET_PARAM,
-      },
-    },
+    inputSchema: { type: 'object', properties: { query: { type: 'string', description: 'Case-insensitive substring filter over paths.' }, limit: { type: 'number', description: 'Max entries returned (default 80, cap 500).' }, targetClientId: TARGET_PARAM } },
     async run(args) {
       const limit = optionalNumber(args, 'limit')
       return callCommand('list_workflows', {
@@ -753,15 +783,16 @@ const TOOLS = [
     description: 'Validate the current ComfyUI canvas. Checks the live graph for structural problems (unconnected required ' +
       'inputs) without running it, flashes the offending nodes, and returns the error map. Dynamic-slot nodes are ' +
       'reported as warnings, not errors.',
-    inputSchema: { type: 'object', properties: {} },
-    async run() {
-      const result = await callCommand('validate', {}, { floorMs: 8000 })
+    inputSchema: { type: 'object', properties: { targetClientId: TARGET_PARAM } },
+    async run(args) {
+      const targetClientId = targetOf(args)
+      const result = await callCommand('validate', {}, { targetClientId, floorMs: 8000 })
       const nodeErrors = result?.nodeErrors ?? {}
       const warnings = result?.warnings ?? {}
       const offendingIds = Array.isArray(result?.offendingIds) ? result.offendingIds : Object.keys(nodeErrors)
       if (offendingIds.length > 0) {
         // 闪红只是提示，封顶 5s，别为了高亮把一次校验拖成超时。
-        await callCommand('highlight', { ids: offendingIds }, { capMs: 5000 }).catch(() => null)
+        await callCommand('highlight', { ids: offendingIds }, { targetClientId, capMs: 5000 }).catch(() => null)
       }
       return { nodeErrors, warnings, highlighted: offendingIds }
     },
@@ -771,9 +802,9 @@ const TOOLS = [
     description: 'Export the current ComfyUI canvas as an API-format workflow JSON (the format ComfyUI /prompt and ' +
       'comfy-cli run_workflow consume). Build a graph on the canvas, export it, then run it at scale. Run comfyui_debug ' +
       'first if the canvas has unconnected required inputs (graphToPrompt will reject them).',
-    inputSchema: { type: 'object', properties: {} },
-    async run() {
-      return callCommand('export_api', {}, { floorMs: 10_000 })
+    inputSchema: { type: 'object', properties: { targetClientId: TARGET_PARAM } },
+    async run(args) {
+      return callCommand('export_api', {}, { targetClientId: targetOf(args), floorMs: 10_000 })
     },
   },
 
@@ -1001,7 +1032,7 @@ const TOOLS = [
       'might want their current graph back.',
     inputSchema: {
       type: 'object',
-      properties: { confirm: { type: 'boolean', description: 'Must be true to clear. Default false.' } },
+      properties: { targetClientId: TARGET_PARAM, confirm: { type: 'boolean', description: 'Must be true to clear. Default false.' } },
     },
     async run(args) {
       if (args?.confirm !== true) {
@@ -1010,7 +1041,7 @@ const TOOLS = [
           '如果只是想开一张新图，用 comfyui_new_canvas 更安全（它不清掉用户当前这张）。',
         )
       }
-      return callCommand('clear', {}, { floorMs: 8000 })
+      return callCommand('clear', {}, { targetClientId: targetOf(args), floorMs: 8000 })
     },
   },
 
@@ -1170,9 +1201,9 @@ const TOOLS = [
     name: 'comfyui_new_canvas',
     description: "Start a brand-new blank workflow on the live ComfyUI canvas through the frontend's own New Blank Workflow " +
       'action instead of clearing the current graph. The previous workflow view is replaced — read/export it first if needed.',
-    inputSchema: { type: 'object', properties: {} },
-    async run() {
-      return callCommand('new_canvas', {}, { floorMs: 10_000 })
+    inputSchema: { type: 'object', properties: { targetClientId: TARGET_PARAM } },
+    async run(args) {
+      return callCommand('new_canvas', {}, { targetClientId: targetOf(args), floorMs: 10_000 })
     },
   },
   {
@@ -1220,11 +1251,11 @@ const TOOLS = [
       'workflow filename / path / persistence state. Names are capped at 50 chars and reject path and control characters.',
     inputSchema: {
       type: 'object',
-      properties: { name: { type: 'string', description: 'New workflow name (omit to only query the current name/state).' } },
+      properties: { targetClientId: TARGET_PARAM, name: { type: 'string', description: 'New workflow name (omit to only query the current name/state).' } },
     },
     async run(args) {
       const name = typeof args?.name === 'string' && args.name ? args.name : undefined
-      return callCommand('rename_workflow', { name }, { floorMs: 10_000 })
+      return callCommand('rename_workflow', { name }, { targetClientId: targetOf(args), floorMs: 10_000 })
     },
   },
   {
@@ -1232,9 +1263,9 @@ const TOOLS = [
     description: 'Persist the active ComfyUI workflow through the frontend workflow store (no dialog) — the reliable no-UI ' +
       'equivalent of Comfy.SaveWorkflow. It always writes back to the tab activePath. NOTE: this path resets ordinary node ' +
       'TITLES to their loaded value; use comfyui_save_workflow_snapshot when you renamed nodes.',
-    inputSchema: { type: 'object', properties: {} },
-    async run() {
-      return callCommand('save_workflow', {}, { floorMs: 10_000 })
+    inputSchema: { type: 'object', properties: { targetClientId: TARGET_PARAM } },
+    async run(args) {
+      return callCommand('save_workflow', {}, { targetClientId: targetOf(args), floorMs: 10_000 })
     },
   },
   {
@@ -1265,11 +1296,12 @@ const TOOLS = [
       type: 'object',
       properties: {
         path: { type: 'string', description: 'Target workflow path relative to the user root, e.g. "workflows/开场40s.json". If omitted, the active tab path is used.' },
+        targetClientId: TARGET_PARAM,
       },
     },
     async run(args) {
       const path = typeof args?.path === 'string' && args.path ? args.path : undefined
-      return callCommand('save_workflow_snapshot', path ? { path } : {}, { floorMs: 20_000 })
+      return callCommand('save_workflow_snapshot', path ? { path } : {}, { targetClientId: targetOf(args), floorMs: 20_000 })
     },
   },
   {
@@ -1318,11 +1350,12 @@ const TOOLS = [
           },
           description: 'Optional [{nodeId, key, value}] temporary widget values for this run only.',
         },
+        targetClientId: TARGET_PARAM,
       },
     },
     async run(args) {
       const overrides = Array.isArray(args?.overrides) ? args.overrides : undefined
-      const result = await callCommand('run', { overrides }, { floorMs: 20_000 })
+      const result = await callCommand('run', { overrides }, { targetClientId: targetOf(args), floorMs: 20_000 })
       // nodeErrors 非空时，顺手读一次 /history 把结构化的执行错误也带出来（best effort）。
       const hasNodeErrors = result && result.nodeErrors && Object.keys(result.nodeErrors).length > 0
       if (result && result.promptId && hasNodeErrors) {
@@ -1355,6 +1388,7 @@ const TOOLS = [
           type: 'object',
           description: 'Declarative parameter sweep: {fields:[{nodeId,key,values}], mode:"zip"|"product"}. Use this OR runs, not both.',
         },
+        targetClientId: TARGET_PARAM,
       },
     },
     async run(args) {
@@ -1363,7 +1397,7 @@ const TOOLS = [
       }
       const runs = expandBatchMatrix(args)
       if (!Array.isArray(runs) || runs.length === 0) throw new ToolError('展开后没有任何 run 可执行，检查 runs/matrix 的内容')
-      return callCommand('batch_run', { runs }, { floorMs: 60_000 })
+      return callCommand('batch_run', { runs }, { targetClientId: targetOf(args), floorMs: 60_000 })
     },
   },
   {
@@ -1379,6 +1413,7 @@ const TOOLS = [
         promptId: { type: 'string', description: 'The prompt_id returned by comfyui_run / comfyui_batch_run.' },
         downloadDir: { type: 'string', description: 'Optional directory to save the files into (absolute path on the machine running this MCP server).' },
         outputStem: { type: 'string', description: 'Optional filename stem; files are saved as <stem>.<NN>.<ext> (NN auto-increments, never overwrites).' },
+        targetClientId: TARGET_PARAM,
       },
       required: ['promptId'],
     },
@@ -1439,13 +1474,27 @@ const TOOLS = [
           }
           for (const file of files) {
             try {
+              // 文件名与 stem 都来自不可信输入（远端 history / 模型参数）。
+              // 只接受单层 basename，任何路径分隔符 / 点段 / 控制字符都拒绝。
+              const safeStem = stem && /^[A-Za-z0-9_\u4e00-\u9fff.-]+$/.test(stem) && !stem.includes('..') ? stem : ''
+              if (stem && !safeStem) throw new ToolError(`outputStem 不安全，已拒绝：${stem.slice(0, 80)}`)
+              const rawExt = nodePath.extname(file.filename) || '.bin'
+              const safeExt = /^\.[A-Za-z0-9]{1,12}$/.test(rawExt) ? rawExt : '.bin'
+              const safeFilename = nodePath.basename(String(file.filename))
+              if (safeFilename !== String(file.filename) || /[\\/]|^\.\.?$/.test(safeFilename)) {
+                throw new ToolError(`远端返回了不安全的输出文件名，已拒绝：${String(file.filename).slice(0, 120)}`)
+              }
+              const localName = safeStem
+                ? `${safeStem}.${String(nextNum).padStart(2, '0')}${safeExt}`
+                : safeFilename
+              if (safeStem) nextNum += 1
+              const localPath = nodePath.join(targetDir, localName)
+              if (nodePath.dirname(nodePath.resolve(localPath)) !== nodePath.resolve(targetDir)) {
+                throw new ToolError(`落盘路径越出下载目录，已拒绝：${localName}`)
+              }
               const res = await fetchWithTimeout(file.url, { timeoutMs: 30_000 })
               if (!res.ok) throw new ToolError(`下载 ${file.filename} 失败：HTTP ${res.status}`)
               const buffer = Buffer.from(await res.arrayBuffer())
-              const ext = nodePath.extname(file.filename) || '.bin'
-              const localName = stem ? `${stem}.${String(nextNum).padStart(2, '0')}${ext}` : file.filename
-              if (stem) nextNum += 1
-              const localPath = nodePath.join(targetDir, localName)
               writeFileSync(localPath, buffer)
               downloaded.push({ ...file, localPath, localName, bytes: buffer.length })
             } catch (error) {
@@ -1636,8 +1685,25 @@ function writeMessage(message) {
   }
 }
 
+/**
+ * 结果元信息（官方 2026-07-28 schema）：
+ *   - resultType 每个结果都要有，老客户端缺字段时按 complete 处理；
+ *   - _meta["io.modelcontextprotocol/serverInfo"] 声明身份，SHOULD 每条都带。
+ * 这两个字段对旧客户端是未知字段，JSON 解析会忽略，不会破坏旧 initialize 流程。
+ */
+function decorateResult(result) {
+  if (!result || typeof result !== 'object' || Array.isArray(result)) return result
+  if (result.resultType !== undefined && result._meta !== undefined) return result
+  return {
+    resultType: 'complete',
+    _meta: { 'io.modelcontextprotocol/serverInfo': SERVER_INFO, ...(result._meta || {}) },
+    ...result,
+    // 展开时 result 里若有自己的 resultType/_meta，以它的值为准（上面已判断缺一才进这里）。
+  }
+}
+
 function respond(id, result) {
-  writeMessage({ jsonrpc: '2.0', id, result })
+  writeMessage({ jsonrpc: '2.0', id, result: decorateResult(result) })
 }
 
 function respondError(id, code, message, data) {
@@ -1654,18 +1720,38 @@ function log(...parts) {
   }
 }
 
+/** 现代（2026-07-28）请求在 params._meta 里声明版本；未知版本必须回 -32022。 */
+function checkModernVersion(params) {
+  const requested = params?._meta?.['io.modelcontextprotocol/protocolVersion']
+  if (typeof requested !== 'string') return null
+  if (SUPPORTED_PROTOCOLS.includes(requested)) return null
+  return {
+    code: -32022,
+    message: 'Unsupported protocol version',
+    data: { supported: SUPPORTED_PROTOCOLS, requested },
+  }
+}
+
+/** 握手（旧时代）保留：未知版本原本回落到最新；这里显式把最新锁到 2026-07-28。 */
 async function handleInitialize(id, params) {
   const requested = typeof params?.protocolVersion === 'string' ? params.protocolVersion : ''
   const protocolVersion = SUPPORTED_PROTOCOLS.includes(requested) ? requested : PROTOCOL_VERSION
   respond(id, {
     protocolVersion,
-    capabilities: { tools: { listChanged: false } },
+    capabilities: SERVER_CAPABILITIES,
     serverInfo: SERVER_INFO,
-    instructions:
-      '操控用户本机正在运行的 ComfyUI 画布（不是后台 API，是用户眼前那张图）。' +
-      '第一次动手前先跑 comfyui_doctor：它一次看清 ComfyUI 有没有在跑、页面有没有在报、有几个前端在线。' +
-      '页面没开时所有画布工具都会失败并返回 "no ComfyUI frontend has reported yet" —— 那不是 bug，' +
-      '而是这条通道的前提（桥接脚本跑在 ComfyUI 页面里）。',
+    instructions: DISCOVERY_INSTRUCTIONS,
+  })
+}
+
+/** 官方 2026-07-28 server/discover：查询版本、能力、身份。 */
+async function handleDiscover(id) {
+  respond(id, {
+    supportedVersions: SUPPORTED_PROTOCOLS,
+    capabilities: SERVER_CAPABILITIES,
+    instructions: DISCOVERY_INSTRUCTIONS,
+    ttlMs: 0,
+    cacheScope: 'public',
   })
 }
 
@@ -1722,15 +1808,24 @@ async function handleLine(line) {
     return
   }
 
+  const versionError = checkModernVersion(message.params)
+  if (versionError) {
+    respondError(id, versionError.code, versionError.message, versionError.data)
+    return
+  }
+
   switch (method) {
     case 'initialize':
       await handleInitialize(id, message.params)
+      return
+    case 'server/discover':
+      await handleDiscover(id)
       return
     case 'ping':
       respond(id, {})
       return
     case 'tools/list':
-      respond(id, { tools: listTools() })
+      respond(id, { tools: listTools(), ttlMs: 0, cacheScope: 'private' })
       return
     case 'tools/call':
       await handleToolsCall(id, message.params)
@@ -1785,7 +1880,8 @@ function main() {
   rl.on('close', () => {
     chain.finally(() => {
       log('stdin 已关闭，退出')
-      process.exit(0)
+      // Let pending stdout writes and the HTTP client close naturally on Windows.
+      process.exitCode = 0
     })
   })
   // 客户端直接 kill 时不要打一堆栈出来（stdout 已经关了）。
